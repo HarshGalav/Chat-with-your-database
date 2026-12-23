@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: fake  # no API key or Ollama in CI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Start Postgres
+        run: cp .env.example .env && docker compose up -d db --wait
+      - name: Install
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Migrate and seed
+        run: make migrate seed
+      - name: Lint, typecheck, test
+        run: make check
