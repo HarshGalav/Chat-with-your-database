@@ -1,0 +1,40 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """All configuration comes from environment variables (or the repo's .env file)."""
+
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+
+    db_host: str = "localhost"
+    db_port: int = 5433
+    app_db_password: str
+    demo_owner_password: str
+    demo_reader_password: str
+
+    llm_provider: str = "ollama"
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5-coder:3b"
+    llm_api_base_url: str = ""
+    llm_api_key: str = ""
+    llm_api_model: str = ""
+
+    session_secret: str
+
+    def _dsn(self, user: str, password: str, db: str) -> str:
+        return f"postgresql://{user}:{password}@{self.db_host}:{self.db_port}/{db}"
+
+    @property
+    def app_dsn(self) -> str:
+        return self._dsn("app_user", self.app_db_password, "app_db")
+
+    @property
+    def demo_owner_dsn(self) -> str:
+        return self._dsn("demo_owner", self.demo_owner_password, "demo_db")
+
+    @property
+    def demo_reader_dsn(self) -> str:
+        return self._dsn("demo_reader", self.demo_reader_password, "demo_db")
+
+
+settings = Settings()
