@@ -20,6 +20,10 @@ ALTER ROLE demo_reader SET statement_timeout = '5s';
 ALTER ROLE demo_reader SET idle_in_transaction_session_timeout = '10s';
 ALTER ROLE demo_reader SET search_path = lending, store;
 ALTER ROLE demo_reader SET temp_buffers = '1MB';
+-- Caps disk spill from runaway queries; only a superuser can raise it.
+ALTER ROLE demo_reader SET temp_file_limit = '100MB';
+-- A default only (any role may SET work_mem); the validator blocks SET statements.
+ALTER ROLE demo_reader SET work_mem = '16MB';
 
 CREATE DATABASE app_db  OWNER app_user;
 CREATE DATABASE demo_db OWNER demo_owner;

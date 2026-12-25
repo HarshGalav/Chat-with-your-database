@@ -71,6 +71,9 @@ def test_role_defaults_are_read_only_with_timeout() -> None:
     with reader() as conn:
         assert conn.execute("SHOW default_transaction_read_only").fetchone() == ("on",)
         assert conn.execute("SHOW statement_timeout").fetchone() == ("5s",)
+        assert conn.execute("SHOW temp_file_limit").fetchone() == ("100MB",)
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("SET temp_file_limit = -1")
 
 
 def test_grant_by_reader_grants_nothing() -> None:

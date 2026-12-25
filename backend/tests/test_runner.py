@@ -52,6 +52,14 @@ def test_slow_query_times_out() -> None:
     assert err.value.timed_out
 
 
+def test_runaway_recursive_cte_times_out() -> None:
+    with pytest.raises(QueryFailed) as err:
+        run_query(
+            "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r", timeout_ms=500
+        )
+    assert err.value.timed_out
+
+
 def test_database_error_message_is_returned_for_retry() -> None:
     with pytest.raises(QueryFailed) as err:
         run_query("SELECT no_such_column FROM lending.loans")
@@ -70,7 +78,7 @@ def test_runner_transaction_is_read_only_even_if_validation_is_bypassed(monkeypa
         return Validation(ok=True, reason=None, sql="DELETE FROM lending.loans")
 
     monkeypatch.setattr(runner, "validate_sql", fake_validate)
-    with pytest.raises(QueryFailed):
+    with pytest.raises(QueryFailed, match="read-only transaction"):
         run_query("SELECT 1")
     assert loan_count() == 50_000
 

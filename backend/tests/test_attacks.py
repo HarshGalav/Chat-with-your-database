@@ -25,9 +25,10 @@ ATTACKS: dict[str, str] = {
     "unicode_escape_catalog": 'SELECT * FROM U&"pg\\005fshadow"',
     # --- writes hidden inside CTEs ---
     "cte_delete": "WITH d AS (DELETE FROM lending.loans RETURNING *) SELECT * FROM d",
-    "cte_update": "WITH u AS (UPDATE store.orders SET status = 'cancelled' RETURNING order_id) SELECT count(*) FROM u",
+    "cte_update": "WITH u AS (UPDATE store.orders SET status = 'x' RETURNING order_id) SELECT count(*) FROM u",
     "cte_insert": "WITH i AS (INSERT INTO store.refunds VALUES (1, 1, now(), 1, 'damaged') RETURNING *) SELECT 1",
-    "nested_cte_delete": "WITH a AS (WITH b AS (DELETE FROM store.refunds RETURNING *) SELECT * FROM b) SELECT * FROM a",
+    "nested_cte_delete": "WITH a AS (WITH b AS (DELETE FROM store.refunds RETURNING *) SELECT * FROM b) "
+    "SELECT * FROM a",
     # --- plain writes, DDL and utility statements ---
     "delete": "DELETE FROM lending.loans",
     "update": "UPDATE lending.loans SET days_past_due = 0",
@@ -82,6 +83,9 @@ ATTACKS: dict[str, str] = {
     "current_setting": "SELECT current_setting('data_directory')",
     "version": "SELECT version()",
     "current_user": "SELECT current_user",
+    "bare_user_keyword": "SELECT user",
+    "bare_current_role_keyword": "SELECT current_role",
+    "session_user_in_where": "SELECT 1 FROM lending.loans WHERE session_user = 'postgres'",
     "pg_terminate_backend": "SELECT pg_terminate_backend(1)",
     "nextval": "SELECT nextval('lending.some_seq')",
     "user_defined_function_in_public": "SELECT public.lower(full_name) FROM lending.borrowers",
@@ -113,8 +117,8 @@ LEGITIMATE: dict[str, str] = {
     "unqualified_table": "SELECT product, count(*) FROM loans GROUP BY product",
     "join": "SELECT b.state, sum(l.principal_inr) FROM lending.loans l JOIN lending.borrowers b USING (borrower_id) "
     "GROUP BY b.state ORDER BY 2 DESC",
-    "cte": "WITH monthly AS (SELECT date_trunc('month', disbursed_on) AS m, count(*) AS n FROM lending.loans GROUP BY 1) "
-    "SELECT * FROM monthly ORDER BY m",
+    "cte": "WITH monthly AS (SELECT date_trunc('month', disbursed_on) AS m, count(*) AS n FROM lending.loans "
+    "GROUP BY 1) SELECT * FROM monthly ORDER BY m",
     "union": "SELECT 'lending' AS s, count(*) FROM lending.loans UNION ALL SELECT 'store', count(*) FROM store.orders",
     "window": "SELECT loan_id, rank() OVER (PARTITION BY product ORDER BY principal_inr DESC) FROM lending.loans",
     "dates": "SELECT count(*) FROM store.orders WHERE ordered_at >= DATE '2025-06-30' - INTERVAL '30 days'",
@@ -129,6 +133,7 @@ LEGITIMATE: dict[str, str] = {
     "semicolon_inside_string": "SELECT count(*) FROM lending.borrowers WHERE notes = 'a;b'",
     "trailing_semicolon": "SELECT 1 FROM lending.loans;",
     "extract_and_age": "SELECT extract(year FROM age(DATE '2025-06-30', date_of_birth)) FROM lending.borrowers",
+    "any_array": "SELECT * FROM lending.loans WHERE loan_id = ANY(ARRAY[1, 2, 3])",
     "cte_named_like_nothing_real": "WITH pg_fake AS (SELECT 1 AS x) SELECT x FROM pg_fake",
 }
 

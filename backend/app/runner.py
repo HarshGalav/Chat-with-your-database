@@ -1,0 +1,123 @@
+"""Run SQL against demo_db safely. The only way application code queries demo_db.
+
+Layers, each of which holds on its own:
+1. validate_sql: one SELECT over allowlisted tables and functions, with a LIMIT
+2. a READ ONLY transaction with a statement timeout, always rolled back
+3. the demo_reader role: SELECT-only grants, read-only and timeout defaults
+Results are capped by row count, by cell length and by total size.
+"""
+
+import json
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from datetime import time as dt_time
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+from psycopg import errors
+
+from app.config import settings
+from app.safety import MAX_ROWS, validate_sql
+
+log = logging.getLogger("app.query")
+
+TIMEOUT_MS = 5000
+MAX_BYTES = 1_000_000
+CELL_MAX_CHARS = 500
+
+NUMBER_TYPES = {"int2", "int4", "int8", "numeric", "float4", "float8"}
+DATE_TYPES = {"date", "timestamp", "timestamptz"}
+
+
+class QueryRejected(Exception):
+    """The validator refused the SQL. It never reached the database."""
+
+
+class QueryFailed(Exception):
+    """The database raised an error. The message is safe to show to the LLM for a retry."""
+
+    def __init__(self, message: str, timed_out: bool = False) -> None:
+        super().__init__(message)
+        self.timed_out = timed_out
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    kind: str  # number, date, boolean or text; used to pick a chart
+
+
+@dataclass(frozen=True)
+class RunResult:
+    sql: str
+    columns: list[Column]
+    rows: list[list[Any]]
+    row_count: int
+    truncated: bool
+    duration_ms: int
+
+
+def to_json_value(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, datetime | date | dt_time):
+        return value.isoformat()
+    if isinstance(value, timedelta):
+        return str(value)
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    text = str(value)
+    return text[:CELL_MAX_CHARS] + "…" if len(text) > CELL_MAX_CHARS else text
+
+
+def column_kind(type_name: str) -> str:
+    if type_name in NUMBER_TYPES:
+        return "number"
+    if type_name in DATE_TYPES:
+        return "date"
+    if type_name == "bool":
+        return "boolean"
+    return "text"
+
+
+def run_query(sql: str, timeout_ms: int = TIMEOUT_MS, max_bytes: int = MAX_BYTES) -> RunResult:
+    validation = validate_sql(sql)
+    log.info("validation ok=%s reason=%s sql=%r", validation.ok, validation.reason, sql[:2000])
+    if not validation.ok or validation.sql is None:
+        raise QueryRejected(validation.reason)
+
+    started = time.perf_counter()
+    try:
+        with psycopg.connect(settings.demo_reader_dsn, connect_timeout=5) as conn:
+            conn.read_only = True  # psycopg opens the transaction with BEGIN READ ONLY
+            with conn.cursor() as cur:
+                cur.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")
+                cur.execute(validation.sql)
+                raw_rows = cur.fetchmany(MAX_ROWS + 1)
+                columns = []
+                for col in cur.description or []:
+                    info = conn.adapters.types.get(col.type_code)
+                    columns.append(Column(col.name, column_kind(info.name if info else "")))
+            conn.rollback()  # never commit, even though nothing could have changed
+    except errors.QueryCanceled as e:
+        raise QueryFailed(f"query was cancelled after {timeout_ms} ms", timed_out=True) from e
+    except psycopg.Error as e:
+        raise QueryFailed(e.diag.message_primary or str(e)) from e
+
+    truncated = len(raw_rows) > MAX_ROWS
+    rows: list[list[Any]] = []
+    size = 2  # the surrounding [] of the JSON array
+    for raw in raw_rows[:MAX_ROWS]:
+        row = [to_json_value(v) for v in raw]
+        size += len(json.dumps(row)) + 2  # the row plus the ", " separator
+        if size > max_bytes:
+            truncated = True
+            break
+        rows.append(row)
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    log.info("query ran rows=%d truncated=%s duration_ms=%d", len(rows), truncated, duration_ms)
+    return RunResult(validation.sql, columns, rows, len(rows), truncated, duration_ms)
