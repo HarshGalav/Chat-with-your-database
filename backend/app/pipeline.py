@@ -283,6 +283,12 @@ ANSWER_SCHEMA: dict[str, Any] = {
 }
 
 
+RETRY_HINT = (
+    "Fix the query and reply with the JSON only. If the schema has no table or column that can answer "
+    "the question, set answerable to false and clarifying_question to null instead."
+)
+
+
 class LLMAnswer(BaseModel):
     answerable: bool
     sql: str | None = None
@@ -390,6 +396,9 @@ def ask(
             messages.append({"role": "user", "content": "Your reply was not valid JSON. Reply with the JSON only."})
             continue
 
+        if not answer.answerable and re.match(r"\s*(select|with)\b", answer.clarifying_question or "", re.I):
+            # Small models sometimes put their SQL in the wrong field; treat it as the answer.
+            answer = LLMAnswer(answerable=True, sql=answer.clarifying_question, assumptions=answer.assumptions)
         result.assumptions = answer.assumptions
         if not answer.answerable:
             result.status = "clarify" if answer.clarifying_question else "unanswerable"
@@ -420,7 +429,7 @@ def ask(
             log["duration_ms"] = ms_since(t0)
             result.timings_ms["run"] = result.timings_ms.get("run", 0) + log["duration_ms"]
         result.sql = answer.sql
-        messages.append({"role": "user", "content": f"{result.error}\nFix the query and reply with the JSON only."})
+        messages.append({"role": "user", "content": f"{result.error}\n{RETRY_HINT}"})
 
     if run is not None:
         result.status = "answered"

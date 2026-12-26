@@ -85,7 +85,7 @@ COMMENT ON COLUMN lending.loans.loan_number IS 'Public loan account number, e.g.
 COMMENT ON COLUMN lending.loans.borrower_id IS 'Borrower who took the loan; references borrowers';
 COMMENT ON COLUMN lending.loans.branch_id IS 'Branch that disbursed the loan; references branches';
 COMMENT ON COLUMN lending.loans.product IS 'Loan product: gold, two_wheeler, msme (small business), personal or home';
-COMMENT ON COLUMN lending.loans.principal_inr IS 'Amount disbursed in INR';
+COMMENT ON COLUMN lending.loans.principal_inr IS 'Amount disbursed in INR (1 lakh = 100000, 1 crore = 10000000)';
 COMMENT ON COLUMN lending.loans.interest_rate_pct IS 'Annual interest rate in percent, e.g. 11.50';
 COMMENT ON COLUMN lending.loans.tenure_months IS 'Agreed loan length in months';
 COMMENT ON COLUMN lending.loans.emi_inr IS 'Equated monthly instalment (EMI) in INR';

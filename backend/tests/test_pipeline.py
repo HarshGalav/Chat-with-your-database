@@ -86,6 +86,12 @@ def test_clarifying_question_is_returned() -> None:
     assert result.sql is None and result.attempts == []
 
 
+def test_sql_put_in_the_clarifying_question_field_is_used_as_the_answer() -> None:
+    llm = FakeClient([reply(answerable=False, clarify=OVERDUE_SQL), "s"])
+    result = ask("How many loans are overdue?", llm)
+    assert result.status == "answered" and result.clarifying_question is None
+
+
 def test_unanswerable_question_is_reported_without_guessing() -> None:
     result = ask("What is the CEO's salary?", FakeClient([reply(answerable=False)]))
     assert result.status == "unanswerable" and result.rows == []
