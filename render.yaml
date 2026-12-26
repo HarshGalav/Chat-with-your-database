@@ -36,5 +36,9 @@ services:
         sync: false
       - key: RESEND_API_KEY # optional: email verification and password reset
         sync: false
+      - key: SENTRY_DSN # optional: error tracking
+        sync: false
+      - key: ADMIN_EMAILS # optional: your email, to open the Admin page
+        sync: false
       - key: ALLOWED_ORIGINS # your Vercel URL, e.g. https://chat-with-db.vercel.app
         sync: false

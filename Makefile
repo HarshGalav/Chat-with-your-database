@@ -23,6 +23,11 @@ seed: ## re-create demo_db data from scratch (deterministic)
 migrate:
 	$(BACKEND) alembic upgrade head
 
+migrations-check: ## CI only: models match the migrations, and every migration downgrades and upgrades again (wipes app_db)
+	$(BACKEND) alembic check
+	$(BACKEND) alembic downgrade base
+	$(BACKEND) alembic upgrade head
+
 FRONTEND = cd frontend && npm run --silent
 
 lint:

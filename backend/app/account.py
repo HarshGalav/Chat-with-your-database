@@ -58,12 +58,18 @@ def own_llm(user: User) -> dict[str, str] | None:
     return value
 
 
+def is_admin(user: User) -> bool:
+    admins = {e.strip().lower() for e in settings.admin_emails.split(",") if e.strip()}
+    return not user.is_guest and user.email in admins
+
+
 def user_json(user: User) -> dict[str, Any]:
     llm = own_llm(user)
     return {
         "id": user.id,
         "email": user.email,
         "is_guest": user.is_guest,
+        "is_admin": is_admin(user),
         "email_verified": user.email_verified_at is not None,
         "email_enabled": email_enabled(),
         "llm": {"provider": llm["provider"], "model": llm["model"]} if llm else None,

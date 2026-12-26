@@ -50,8 +50,18 @@ export default function PrivacyPage() {
       <ul>
         <li>Hosting: Vercel (web app), Render (API) and Neon (Postgres database).</li>
         <li>Email, if enabled: Resend, to send confirmation and password-reset links.</li>
+        <li>
+          Error reports, if enabled: Sentry receives the error and where in the code it happened, never request data,
+          cookies or your queries.
+        </li>
         <li>No analytics, no advertising, no tracking cookies. The only cookie is the sign-in session.</li>
       </ul>
+
+      <h2>What the operator sees</h2>
+      <p>
+        An admin page shows counts (questions per day, sign-ups, how many queries ran or were refused, ratings) and
+        the slowest queries on the sample database. It shows nothing about databases you connect.
+      </p>
 
       <h2>How long it is kept</h2>
       <ul>

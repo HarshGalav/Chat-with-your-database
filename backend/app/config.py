@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     daily_questions: int = 50  # per signed-up user per UTC day; a user's own LLM key lifts it
     guest_daily_questions: int = 15
 
+    sentry_dsn: str = ""  # error tracking; empty = off
+    sentry_environment: str = "production"
+    admin_emails: str = ""  # comma-separated; these signed-up users can open /admin
+
     cookie_secure: bool = False  # set true when served over HTTPS
     allowed_origins: str = "http://localhost:3000"  # comma-separated; checked on state-changing requests
     auth_per_minute: int = 10  # login/register attempts per IP and email

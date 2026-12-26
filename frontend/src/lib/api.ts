@@ -5,9 +5,17 @@ export type User = {
   id: number;
   email: string;
   is_guest: boolean;
+  is_admin: boolean;
   email_verified: boolean;
   email_enabled: boolean; // the server can send email (verification, password reset)
   llm: { provider: string; model: string } | null; // the user's own LLM key, if set
+};
+export type AdminStats = {
+  totals: { users: number; guests_now: number; connected_databases: number };
+  days: { day: string; questions: number; signups: number }[];
+  outcomes_7d: { source: "llm" | "user"; status: string; count: number }[];
+  ratings_30d: { up: number; down: number };
+  slowest_sample_queries_7d: { sql: string; status: string; duration_ms: number; at: string }[];
 };
 export type Usage = { questions_today: number; daily_limit: number | null };
 export type Conversation = { id: number; title: string; created_at: string; connection_id: number };
@@ -168,6 +176,7 @@ export const api = {
   forgotPassword: (email: string) => post<void>("/auth/forgot", { email }),
   resetPassword: (token: string, password: string) => post<void>("/auth/reset", { token, password }),
   usage: () => request<Usage>("/auth/usage"),
+  adminStats: () => request<AdminStats>("/admin/stats"),
   deleteAccount: (password: string) =>
     request<void>("/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
   setLlmKey: (provider: string, model: string, apiKey: string) =>

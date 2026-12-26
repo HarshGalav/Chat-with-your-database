@@ -12,13 +12,14 @@ from functools import lru_cache
 from typing import Annotated, Any
 
 import psycopg
+import sentry_sdk
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
-from app import account
+from app import account, admin
 from app.account import llm_for, send_verification, use_question, user_json
 from app.auth import (
     current_user,
@@ -54,8 +55,33 @@ from app.pipeline import AskResult, Turn, ask, pick_examples
 from app.runner import QueryFailed, QueryRejected, run_query
 
 logging.basicConfig(level=logging.INFO)
+
+
+def scrub(event: Any, hint: Any) -> Any:
+    """What reaches Sentry: the error and its stack, never request data, local variables or log breadcrumbs,
+    which could hold cookies, passwords, SQL or result rows. The error message itself is kept."""
+    event.pop("request", None)
+    event.pop("user", None)
+    event.pop("breadcrumbs", None)
+    for exception in (event.get("exception") or {}).get("values", []):
+        for frame in (exception.get("stacktrace") or {}).get("frames", []):
+            frame.pop("vars", None)
+    return event
+
+
+if settings.sentry_dsn:
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        environment=settings.sentry_environment,
+        traces_sample_rate=0,
+        max_request_body_size="never",
+        data_collection={"user_info": False, "stack_frame_variables": False, "database_query_data": False},
+        before_send=scrub,
+    )
+
 app = FastAPI(title="Chat with your database")
 app.include_router(account.router)
+app.include_router(admin.router)
 
 Db = Annotated[DbSession, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -82,7 +108,8 @@ async def check_origin(request: Request, call_next: Callable[[Request], Awaitabl
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health(response: Response) -> dict[str, str]:
+    """200 when both databases answer, else 503, so uptime monitors and Render notice."""
     status = {}
     for name, dsn in [("app_db", settings.app_dsn), ("demo_db", settings.demo_reader_dsn)]:
         try:
@@ -91,6 +118,8 @@ def health() -> dict[str, str]:
             status[name] = "ok"
         except psycopg.Error:
             status[name] = "unavailable"
+    if "unavailable" in status.values():
+        response.status_code = 503
     return status
 
 

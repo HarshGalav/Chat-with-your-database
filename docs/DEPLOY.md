@@ -132,6 +132,8 @@ Run **one API process**. The rate limiter is in memory, so several processes wou
 | `MAX_CONNECTIONS_PER_USER`, `CONNECTS_PER_MINUTE` | limits on connected databases (default 5) and connection attempts (default 5/min) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email verification and password reset through Resend; without a key these are off |
 | `EMAIL_LOG` | `true` only for local development: prints email links in the API log instead of sending them |
+| `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | error tracking (optional); see [OPERATIONS.md](OPERATIONS.md) for what is sent |
+| `ADMIN_EMAILS` | comma-separated emails of signed-up users who can open the Admin page |
 | `DAILY_QUESTIONS`, `GUEST_DAILY_QUESTIONS` | questions per user per UTC day (default 50 and 15); a user's own LLM key lifts it |
 
 Never commit `.env`. It is gitignored.
@@ -152,6 +154,8 @@ psql "postgresql://demo_reader:<password>@<host>/demo_db" -c "SHOW statement_tim
 Or point the test suite at it: `DB_HOST=<host> DB_PORT=<port> make test` runs `tests/test_role.py` with every write attempt.
 
 ## Operations
+
+Monitoring, error tracking, the admin page, staging, backups and the restore drill, and how users connect Neon, Supabase or RDS: see [OPERATIONS.md](OPERATIONS.md).
 
 - **Logs**: every generated or edited query is in `app_db.query_runs` with its validation result, error, retries and duration.
 - **Guests**: guest accounts and their data are deleted 24 hours after creation, the next time someone starts a demo.

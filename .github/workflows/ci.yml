@@ -20,6 +20,8 @@ jobs:
         run: uv sync --frozen
       - name: Migrate and seed
         run: make migrate seed
+      - name: Migrations match the models and downgrade cleanly
+        run: make migrations-check
       - name: Lint, typecheck, test
         run: make backend-check
 

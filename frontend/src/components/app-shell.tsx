@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="hidden sm:inline">Chat with your database</span>
         </Link>
         <nav aria-label="Main" className="flex min-w-0 gap-1 overflow-x-auto">
-          {NAV.map((item) => (
+          {[...NAV, ...(user?.is_admin ? [{ href: "/admin", label: "Admin" }] : [])].map((item) => (
             <Link
               key={item.href}
               href={item.href}
