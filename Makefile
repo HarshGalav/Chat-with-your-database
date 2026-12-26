@@ -1,4 +1,4 @@
-.PHONY: up down reset logs seed migrate lint typecheck test e2e check backend-check frontend-check eval report
+.PHONY: up down reset logs seed migrate lint typecheck test e2e check backend-check frontend-check eval report deploy-db
 
 BACKEND = cd backend && uv run
 
@@ -51,6 +51,16 @@ frontend-check:
 	$(FRONTEND) typecheck
 
 check: lint typecheck test e2e
+
+# Free hosting (docs/DEPLOY.md): set up the managed Postgres named in .env.deploy, migrate, seed,
+# then run the database tests against it to show which safety layers hold there.
+DEPLOY_ENV_FILE ?= ./.env.deploy
+DEPLOY_ENV = set -a && . $(DEPLOY_ENV_FILE) && set +a
+deploy-db:
+	$(DEPLOY_ENV) && docker run --rm -e ADMIN_DATABASE_URL -e APP_DB_PASSWORD -e DEMO_OWNER_PASSWORD \
+	  -e DEMO_READER_PASSWORD -v "$(CURDIR)/db:/db:ro" -v "$(CURDIR)/db/sql:/sql:ro" postgres:16 sh /db/managed_setup.sh
+	$(DEPLOY_ENV) && cd backend && uv run alembic upgrade head && uv run python -m app.seed --if-empty
+	-$(DEPLOY_ENV) && cd backend && uv run pytest -q tests/test_role.py tests/test_setup.py tests/test_runner.py
 
 eval: ## run the eval: make eval SPLIT=test CONFIG="a b c d"
 	$(BACKEND) python -m app.evaluate run --split $(or $(SPLIT),dev) --config $(or $(CONFIG),d)

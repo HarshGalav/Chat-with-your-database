@@ -1,0 +1,36 @@
+# Render Blueprint for the API (free plan). See docs/DEPLOY.md, "Free deployment".
+# Values marked sync: false are asked for when you create the Blueprint and are never stored in the repo.
+services:
+  - type: web
+    name: chat-with-db-api
+    runtime: docker
+    plan: free
+    region: singapore # keep it in the same region as the Neon project
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_SSLMODE
+        value: require
+      - key: APP_DB_PASSWORD
+        sync: false
+      - key: DEMO_OWNER_PASSWORD
+        sync: false
+      - key: DEMO_READER_PASSWORD
+        sync: false
+      - key: LLM_PROVIDER
+        value: api
+      - key: LLM_API_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_API_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_API_KEY
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: ALLOWED_ORIGINS # your Vercel URL, e.g. https://chat-with-db.vercel.app
+        sync: false
