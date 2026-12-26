@@ -43,12 +43,17 @@ test("ask an example question and get a stat, SQL and feedback", async ({ page }
   await expect(page.getByText("90+ days overdue", { exact: true })).toBeVisible(); // assumption
   await page.getByText("SQL", { exact: true }).click();
   await expect(page.locator("pre")).toContainText("days_past_due >= 90");
+  // the button updates at once; wait for the save itself, or the reload below can cancel it
+  const saved = page.waitForResponse((r) => r.url().includes("/feedback") && r.ok());
   await page.getByRole("button", { name: "Good answer" }).click();
   await expect(page.getByRole("button", { name: "Good answer" })).toHaveAttribute("aria-pressed", "true");
+  await saved;
 
   // the conversation is saved and titled after the question
   await page.reload();
-  await page.getByRole("button", { name: "How many loans are 90+ days overdue?" }).first().click();
+  // the sidebar entry, not the example-question button with the same text
+  const conversations = page.getByRole("complementary", { name: "Conversations" });
+  await conversations.getByRole("button", { name: "How many loans are 90+ days overdue?", exact: true }).click();
   await expect(page.getByRole("button", { name: "Good answer" })).toHaveAttribute("aria-pressed", "true");
 });
 
