@@ -1,0 +1,152 @@
+// Typed calls to the FastAPI backend. Next.js proxies /api/* to it (see next.config.ts),
+// so requests are same-origin and the httpOnly session cookie is sent automatically.
+
+export type User = { id: number; email: string; is_guest: boolean };
+export type Conversation = { id: number; title: string; created_at: string };
+export type Column = { name: string; kind: "number" | "date" | "boolean" | "text" };
+export type Chart =
+  | { type: "table" }
+  | { type: "stat"; y: string }
+  | { type: "line" | "bar"; x: string; y: string[] };
+
+export type Answer = {
+  status: "answered" | "clarify" | "unanswerable" | "failed";
+  question: string;
+  tables: string[];
+  sql: string | null;
+  assumptions: string[];
+  clarifying_question: string | null;
+  columns: Column[];
+  rows: unknown[][];
+  row_count: number;
+  truncated: boolean;
+  chart: Chart;
+  summary: string | null;
+  error: string | null;
+  retries: number;
+  timings_ms: Record<string, number>;
+};
+
+export type Message = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  payload: Answer | null;
+  rating: number | null;
+  created_at: string;
+};
+
+export type RunResult = {
+  sql: string;
+  columns: Column[];
+  rows: unknown[][];
+  row_count: number;
+  truncated: boolean;
+  chart: Chart;
+  duration_ms: number;
+};
+
+export type SchemaTable = {
+  schema: string;
+  name: string;
+  comment: string;
+  columns: { name: string; type: string; comment: string; references: string | null }[];
+};
+
+export type HistoryRow = {
+  id: number;
+  source: "llm" | "user";
+  question: string | null;
+  sql: string;
+  status: "ok" | "rejected" | "db_error" | "timeout";
+  validation_reason: string | null;
+  error: string | null;
+  row_count: number | null;
+  retries: number;
+  duration_ms: number | null;
+  created_at: string;
+};
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init.headers },
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, await errorMessage(response));
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const body: { detail?: unknown } = await response.json();
+    if (typeof body.detail === "string") return body.detail;
+    if (Array.isArray(body.detail)) return "Please check the form: some fields are not valid.";
+  } catch {
+    // not JSON
+  }
+  return response.status === 429 ? "Too many requests. Please wait a minute." : `Request failed (${response.status})`;
+}
+
+const post = <T>(path: string, body?: unknown) =>
+  request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+export const api = {
+  me: () => request<User>("/auth/me"),
+  login: (email: string, password: string) => post<User>("/auth/login", { email, password }),
+  register: (email: string, password: string) => post<User>("/auth/register", { email, password }),
+  guest: () => post<User>("/auth/guest"),
+  logout: () => post<void>("/auth/logout"),
+  conversations: () => request<Conversation[]>("/conversations"),
+  createConversation: () => post<Conversation>("/conversations", {}),
+  conversation: (id: number) => request<{ id: number; title: string; messages: Message[] }>(`/conversations/${id}`),
+  deleteConversation: (id: number) => request<void>(`/conversations/${id}`, { method: "DELETE" }),
+  runSql: (sql: string, messageId?: number) => post<RunResult>("/query/run", { sql, message_id: messageId }),
+  schema: () => request<SchemaTable[]>("/schema"),
+  history: () => request<HistoryRow[]>("/history"),
+  feedback: (messageId: number, rating: 1 | -1) => post<{ rating: number }>(`/messages/${messageId}/feedback`, { rating }),
+};
+
+export type Stage = "choosing_tables" | "writing_sql" | "running" | "summarizing";
+export type AskEvent =
+  | { event: "stage"; data: { stage: Stage } }
+  | { event: "result"; data: Answer & { message_id: number } }
+  | { event: "error"; data: { detail: string } }
+  | { event: "done"; data: Record<string, never> };
+
+/** POST a question and yield the server-sent events as they arrive. */
+export async function* askStream(conversationId: number, question: string): AsyncGenerator<AskEvent> {
+  const response = await fetch(`/api/conversations/${conversationId}/ask`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+  });
+  if (!response.ok || !response.body) {
+    throw new ApiError(response.status, await errorMessage(response));
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    let end: number;
+    while ((end = buffer.indexOf("\n\n")) !== -1) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      if (event && data) yield { event, data: JSON.parse(data) } as AskEvent;
+    }
+  }
+}
