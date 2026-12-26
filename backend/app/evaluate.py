@@ -29,6 +29,9 @@ EVAL_DIR = Path(__file__).resolve().parents[2] / "eval"
 QUESTIONS = EVAL_DIR / "questions.yaml"
 RUNS = EVAL_DIR / "runs"
 RESULTS = EVAL_DIR / "RESULTS.md"
+# The git history was rewritten on 2026-12-27 (commit messages only; the code is identical). Run files
+# keep the commit id they recorded; this maps those old ids to the current ones.
+COMMIT_MAP = EVAL_DIR / "commit_map.json"
 
 CONFIGS = {
     "a": ("schema only", Options(comments=False, samples=False, retries=0, summary=False)),
@@ -192,6 +195,12 @@ def metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
 # ----------------------------- report -----------------------------
 
 
+def current_commit(recorded: str) -> str:
+    renamed: dict[str, str] = json.loads(COMMIT_MAP.read_text()) if COMMIT_MAP.exists() else {}
+    base, dirty = recorded.removesuffix("-dirty"), recorded.endswith("-dirty")
+    return renamed.get(base, base) + ("-dirty" if dirty else "")
+
+
 def report() -> str:
     runs = [json.loads(p.read_text()) | {"file": p.name} for p in sorted(RUNS.glob("*.json"))]
     latest: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -233,7 +242,8 @@ def report() -> str:
                 f"| {run['model']} | {run['config']}: {run['config_label']} | {fmt(m['execution_accuracy'])} | "
                 f"{fmt(m['valid_sql_rate'])} | {fmt(m['unanswerable_detection'])} | {fmt(m['false_refusal_rate'])} | "
                 f"{fmt(m['retry_rate'])} | {m['median_latency_ms'] / 1000:.1f} s | "
-                f"{m['questions']} ({run['draft_questions']}) | `{run.get('git_commit', '?')}` | `{run['file']}` |"
+                f"{m['questions']} ({run['draft_questions']}) | `{current_commit(run.get('git_commit', '?'))}` | "
+                f"`{run['file']}` |"
             )
         lines.append("")
     lines += category_table(latest)
