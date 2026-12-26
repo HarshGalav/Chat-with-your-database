@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app import account, admin
@@ -145,7 +146,10 @@ def register(body: Credentials, request: Request, response: Response, db: Db) ->
         raise HTTPException(409, "An account with this email already exists")
     user = User(email=email, password_hash=hash_password(body.password))
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # two sign-ups with the same email at the same moment
+        raise HTTPException(409, "An account with this email already exists") from None
     start_session(db, user, response)
     send_verification(db, user)
     return user_json(user)

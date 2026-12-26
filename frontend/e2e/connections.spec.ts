@@ -15,7 +15,7 @@ function env(name: string): string {
 async function register(page: Page) {
   await page.goto("/login");
   await page.getByRole("button", { name: "No account? Create one" }).click();
-  await page.getByLabel("Email").fill(`e2e-db-${Date.now()}@example.com`);
+  await page.getByLabel("Email").fill(`e2e-db-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "What do you want to know?" })).toBeVisible();

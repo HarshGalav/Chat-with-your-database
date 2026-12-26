@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 const PASSWORD = "correct horse battery";
 
 async function register(page: Page): Promise<string> {
-  const email = `e2e-acct-${Date.now()}@example.com`;
+  const email = `e2e-acct-${crypto.randomUUID()}@example.com`;
   await page.goto("/login");
   await page.getByRole("button", { name: "No account? Create one" }).click();
   await page.getByLabel("Email").fill(email);
@@ -45,9 +45,14 @@ test("privacy and terms pages are public, and reset needs email to be set up", a
 
   await page.goto("/login");
   await page.getByRole("link", { name: "Forgot your password?" }).click();
-  await page.getByLabel("Email").fill("someone@example.com");
-  await page.getByRole("button", { name: "Send link" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "not set up" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+  // A click that lands before React hydrates the page does a plain form submit, which reloads
+  // the empty form. Retry until the API's answer shows up.
+  await expect(async () => {
+    await page.getByLabel("Email").fill("someone@example.com");
+    await page.getByRole("button", { name: "Send link" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "not set up" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 });
 
 test("landing page: try the sample database without signing up", async ({ page }) => {

@@ -17,7 +17,7 @@ test("signed-out visitors are sent to the login page", async ({ page }) => {
 });
 
 test("register, sign out and sign in again", async ({ page }) => {
-  const email = `e2e-${Date.now()}@example.com`;
+  const email = `e2e-${crypto.randomUUID()}@example.com`;
   await page.goto("/login");
   await page.getByRole("button", { name: "No account? Create one" }).click();
   await page.getByLabel("Email").fill(email);
@@ -81,7 +81,12 @@ test("line chart labels months, not raw timestamps", async ({ page }) => {
   const chart = page.getByRole("figure", { name: /line chart/ }).last();
   await expect(chart).toContainText(/[A-Z][a-z]{2} 20\d\d/);
   await expect(chart).not.toContainText("T00:00");
-  await page.getByRole("button", { name: "Table", exact: true }).last().click();
+  // The answer card can still be re-rendering, which swallows a click: retry until it takes.
+  const table = page.getByRole("button", { name: "Table", exact: true }).last();
+  await expect(async () => {
+    await table.click();
+    await expect(table).toHaveAttribute("aria-pressed", "true", { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByRole("region", { name: "Query results" }).last()).not.toContainText("T00:00");
 });
 
