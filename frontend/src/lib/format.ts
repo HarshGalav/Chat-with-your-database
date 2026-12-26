@@ -2,12 +2,25 @@ import type { Column } from "./api";
 
 const numberFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
-/** Display a cell. Numbers use Indian grouping (1,00,000); everything else is shown as text. */
+const monthFormat = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+// ISO timestamps as the API sends them, e.g. 2024-05-01T00:00:00+00:00
+const TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
+
+/** Display a cell. Numbers use Indian grouping (1,00,000); midnight timestamps show as dates. */
 export function formatCell(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "number") return numberFormat.format(value);
   if (typeof value === "boolean") return value ? "true" : "false";
-  return String(value);
+  const text = String(value);
+  const ts = TIMESTAMP.exec(text);
+  if (ts) return ts[2] === "00:00" ? ts[1] : `${ts[1]} ${ts[2]}`;
+  return text;
+}
+
+/** Chart axis label for a date: first-of-month dates (from date_trunc) read as "May 2024". */
+export function formatAxisDate(value: unknown): string {
+  const text = formatCell(value);
+  return /^\d{4}-\d{2}-01$/.test(text) ? monthFormat.format(new Date(`${text}T00:00:00Z`)) : text;
 }
 
 export function formatMs(ms: number | null | undefined): string {

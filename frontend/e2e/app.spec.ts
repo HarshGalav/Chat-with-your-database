@@ -63,6 +63,23 @@ test("bar chart, table toggle and CSV export", async ({ page }) => {
   expect((await download).suggestedFilename()).toBe("query-result.csv");
 });
 
+test("line chart labels months, not raw timestamps", async ({ page }) => {
+  await startDemo(page);
+  await ask(page, "Monthly revenue");
+  await page.getByText("SQL", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit SQL" }).click();
+  // date_trunc without ::date returns timestamps, which the API sends as ISO strings
+  await page.getByLabel("Edit SQL").fill(
+    "SELECT date_trunc('month', ordered_at) AS month, count(*) AS orders FROM store.orders GROUP BY 1 ORDER BY 1",
+  );
+  await page.getByRole("button", { name: "Run" }).click();
+  const chart = page.getByRole("figure", { name: /line chart/ }).last();
+  await expect(chart).toContainText(/[A-Z][a-z]{2} 20\d\d/);
+  await expect(chart).not.toContainText("T00:00");
+  await page.getByRole("button", { name: "Table", exact: true }).last().click();
+  await expect(page.getByRole("region", { name: "Query results" }).last()).not.toContainText("T00:00");
+});
+
 test("edited SQL goes through the same safety checks", async ({ page }) => {
   await startDemo(page);
   await ask(page, "Number of loans by product");

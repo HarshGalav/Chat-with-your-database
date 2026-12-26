@@ -3,7 +3,7 @@
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import type { Chart, Column } from "@/lib/api";
-import { formatCell } from "@/lib/format";
+import { formatAxisDate, formatCell } from "@/lib/format";
 
 // Validated categorical slots 1-3 (see --chart-1..3 in globals.css). The backend sends at most 3 series.
 const SERIES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"];
@@ -28,9 +28,11 @@ export function ResultChart({ chart, columns, rows }: Props) {
 
   const data = rows.map((row) => Object.fromEntries(columns.map((c, i) => [c.name, row[i]])));
   const many = chart.y.length > 1; // a legend only when there is more than one series
+  const xLabel = columns[index(chart.x)]?.kind === "date" ? formatAxisDate : formatCell;
   const tooltip = (
     <Tooltip
       formatter={(value) => formatCell(value)}
+      labelFormatter={(label) => xLabel(label)}
       contentStyle={{
         background: "var(--popover)",
         border: "1px solid var(--border)",
@@ -44,7 +46,7 @@ export function ResultChart({ chart, columns, rows }: Props) {
   const common = (
     <>
       <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="0" />
-      <XAxis dataKey={chart.x} {...axis} minTickGap={8} interval={chart.type === "bar" && rows.length <= 8 ? 0 : "preserveEnd"} />
+      <XAxis dataKey={chart.x} {...axis} tickFormatter={(v) => xLabel(v)} minTickGap={8} interval={chart.type === "bar" && rows.length <= 8 ? 0 : "preserveEnd"} />
       <YAxis {...axis} width={56} tickFormatter={(v: number) => compact.format(v)} />
       {tooltip}
       {many && <Legend wrapperStyle={{ fontSize: 12, color: "var(--foreground)" }} />}
