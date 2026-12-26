@@ -79,7 +79,7 @@ CREATE TABLE lending.loans (
 CREATE INDEX ON lending.loans (borrower_id);
 CREATE INDEX ON lending.loans (branch_id);
 CREATE INDEX ON lending.loans (disbursed_on);
-COMMENT ON TABLE lending.loans IS 'One row per loan disbursed to a borrower';
+COMMENT ON TABLE lending.loans IS 'One row per loan disbursed to a borrower. Overdue, delinquent, NPA and default questions use days_past_due and status';
 COMMENT ON COLUMN lending.loans.loan_id IS 'Primary key';
 COMMENT ON COLUMN lending.loans.loan_number IS 'Public loan account number, e.g. LN0000123';
 COMMENT ON COLUMN lending.loans.borrower_id IS 'Borrower who took the loan; references borrowers';
@@ -109,7 +109,7 @@ CREATE TABLE lending.repayments (
   UNIQUE (loan_id, installment_no)
 );
 CREATE INDEX ON lending.repayments (due_date);
-COMMENT ON TABLE lending.repayments IS 'One row per monthly instalment that has fallen due on or before 2025-06-30';
+COMMENT ON TABLE lending.repayments IS 'One row per monthly instalment (EMI) that has fallen due on or before 2025-06-30: payments collected, late fees and missed payments';
 COMMENT ON COLUMN lending.repayments.repayment_id IS 'Primary key';
 COMMENT ON COLUMN lending.repayments.loan_id IS 'Loan this instalment belongs to; references loans';
 COMMENT ON COLUMN lending.repayments.installment_no IS 'Instalment number, starting at 1';
@@ -179,7 +179,7 @@ COMMENT ON COLUMN store.products.brand IS 'Brand name';
 COMMENT ON COLUMN store.products.price_inr IS 'Current list price in INR';
 COMMENT ON COLUMN store.products.cost_inr IS 'Unit cost to the store in INR; margin = price - cost';
 COMMENT ON COLUMN store.products.is_active IS 'False if the product is no longer sold';
-COMMENT ON COLUMN store.products.description IS 'Marketing description written by the seller';
+COMMENT ON COLUMN store.products.description IS 'Free-text marketing description written by the seller';
 
 CREATE TABLE store.orders (
   order_id        integer PRIMARY KEY,
@@ -192,7 +192,7 @@ CREATE TABLE store.orders (
 );
 CREATE INDEX ON store.orders (customer_id);
 CREATE INDEX ON store.orders (ordered_at);
-COMMENT ON TABLE store.orders IS 'One row per checkout';
+COMMENT ON TABLE store.orders IS 'One row per checkout (a sale). Revenue or sales = sum of total_inr, usually excluding cancelled orders';
 COMMENT ON COLUMN store.orders.order_id IS 'Primary key';
 COMMENT ON COLUMN store.orders.customer_id IS 'Customer who placed the order; references customers';
 COMMENT ON COLUMN store.orders.ordered_at IS 'When the order was placed';
@@ -212,7 +212,7 @@ CREATE TABLE store.order_items (
 );
 CREATE INDEX ON store.order_items (order_id);
 CREATE INDEX ON store.order_items (product_id);
-COMMENT ON TABLE store.order_items IS 'Products within an order';
+COMMENT ON TABLE store.order_items IS 'Products within an order: units sold and line amounts per product';
 COMMENT ON COLUMN store.order_items.order_item_id IS 'Primary key';
 COMMENT ON COLUMN store.order_items.order_id IS 'Order this line belongs to; references orders';
 COMMENT ON COLUMN store.order_items.product_id IS 'Product bought; references products';
@@ -229,7 +229,7 @@ CREATE TABLE store.refunds (
   reason      text NOT NULL CHECK (reason IN ('damaged', 'wrong_item', 'late_delivery', 'changed_mind', 'not_as_described'))
 );
 CREATE INDEX ON store.refunds (order_id);
-COMMENT ON TABLE store.refunds IS 'Money returned to customers for returned orders';
+COMMENT ON TABLE store.refunds IS 'Money returned to customers for returned orders (refund amount and reason)';
 COMMENT ON COLUMN store.refunds.refund_id IS 'Primary key';
 COMMENT ON COLUMN store.refunds.order_id IS 'Order refunded; references orders';
 COMMENT ON COLUMN store.refunds.refunded_at IS 'When the refund was issued';

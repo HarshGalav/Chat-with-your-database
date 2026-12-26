@@ -197,6 +197,7 @@ MODE_WEIGHTS = [50, 30, 8, 8, 4]
 
 def paid_row(rep_id: int, loan_id: int, n: int, due: date, amount: float, paid: float) -> tuple[Any, ...]:
     delay = 0 if rng.random() < 0.8 else rng.randint(1, 25)
+    delay = min(delay, (AS_OF - due).days)  # nothing is paid after the snapshot date
     fee = money(min(750.0, amount * 0.02)) if delay > 3 else 0.0
     return (
         rep_id,
