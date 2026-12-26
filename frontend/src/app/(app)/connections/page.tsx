@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type ConnectionForm, type ConnectionList } from "@/lib/api";
+import { api, type ConnectionForm, type ConnectionList, type DbConnection } from "@/lib/api";
 
 const EMPTY: ConnectionForm = { host: "", port: 5432, database: "", user: "", password: "", sslmode: "require" };
 
@@ -110,6 +110,7 @@ export default function ConnectionsPage() {
                     </Button>
                   </div>
                 )}
+                {c.kind !== "sample" && <ConnectionSettings connection={c} onSaved={load} />}
               </li>
             ))}
           </ul>
@@ -323,6 +324,77 @@ function ReadOnlyHelp({ sql }: { sql: string }) {
         >
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
         </Button>
+      </div>
+    </details>
+  );
+}
+
+/** Notes and privacy switches for one of the user's databases. */
+function ConnectionSettings({ connection, onSaved }: { connection: DbConnection; onSaved: () => void }) {
+  const [notes, setNotes] = useState(connection.notes);
+  const [samples, setSamples] = useState(connection.send_samples);
+  const [summarize, setSummarize] = useState(connection.summarize);
+  const [state, setState] = useState<"idle" | "saving" | "saved" | string>("idle");
+
+  async function save() {
+    setState("saving");
+    try {
+      await api.updateConnection(connection.id, { notes, send_samples: samples, summarize });
+      setState("saved");
+      onSaved();
+    } catch (e) {
+      setState(e instanceof Error ? e.message : "Could not save.");
+    }
+  }
+
+  return (
+    <details className="w-full text-sm">
+      <summary className="text-muted-foreground cursor-pointer">Settings: notes for the model and privacy</summary>
+      <div className="mt-3 space-y-3">
+        <Label className="flex flex-col items-stretch gap-1.5">
+          <span>Notes for the model</span>
+          <Textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            maxLength={4000}
+            rows={3}
+            placeholder="e.g. Amounts are in USD cents. The fiscal year starts in April. 'Active' means logged in within 30 days."
+          />
+        </Label>
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 font-medium">What is sent to the language model</legend>
+          <p className="text-muted-foreground text-xs">
+            The table and column names and descriptions are always sent, so it can write SQL. Your password and the
+            rest of your data are never sent.
+          </p>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={samples} onChange={(e) => setSamples(e.target.checked)} />
+            <span>
+              Common values of short text columns and number and date ranges, from Postgres statistics. Helps it filter
+              correctly (for example <code>status = &apos;shipped&apos;</code>).
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={summarize}
+              onChange={(e) => setSummarize(e.target.checked)}
+            />
+            <span>Up to 20 result rows, to write a one-line summary. Off: you get the table, chart and SQL only.</span>
+          </label>
+        </fieldset>
+        <div className="flex items-center gap-3">
+          <Button size="sm" onClick={save} disabled={state === "saving"}>
+            {state === "saving" && <Loader2 className="size-4 animate-spin" />} Save settings
+          </Button>
+          {state === "saved" && <span role="status">Saved.</span>}
+          {state !== "idle" && state !== "saving" && state !== "saved" && (
+            <span role="alert" className="text-destructive">
+              {state}
+            </span>
+          )}
+        </div>
       </div>
     </details>
   );

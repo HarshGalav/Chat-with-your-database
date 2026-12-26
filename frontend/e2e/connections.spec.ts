@@ -54,6 +54,16 @@ test("connect a read-only database, ask about it, then disconnect", async ({ pag
   await expect(page.getByRole("heading", { name: "store.customers" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "lending.loans" })).toHaveCount(0);
 
+  // Describe a table in your own words, and hide another one from the model.
+  await page.getByRole("button", { name: "Edit store.customers" }).click();
+  await page.getByLabel("Description of store.customers").fill("People who bought something from us");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("People who bought something from us")).toBeVisible();
+  await page.getByRole("button", { name: "Edit store.refunds" }).click();
+  await page.getByRole("checkbox", { name: /Hide this table/ }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator("[id='store.refunds']").getByText("Hidden from the model")).toBeVisible();
+
   await page.getByRole("link", { name: "Chat", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ask about My shop" })).toBeVisible();
   await page.getByLabel("Your question").fill("Show 20 customers with their city");
@@ -61,8 +71,14 @@ test("connect a read-only database, ask about it, then disconnect", async ({ pag
   await expect(page.getByText(/^20 rows/)).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Database" })).toBeDisabled(); // a conversation stays on one database
 
-  page.once("dialog", (d) => void d.accept());
+  // Privacy switches: no summary means no rows go to the model.
   await page.getByRole("link", { name: "Databases" }).click();
+  await page.getByText("Settings: notes for the model and privacy").click();
+  await page.getByRole("checkbox", { name: /Up to 20 result rows/ }).uncheck();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+
+  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Disconnect My shop" }).click();
   await expect(page.getByRole("list", { name: "Your databases" })).not.toContainText("My shop");
 });

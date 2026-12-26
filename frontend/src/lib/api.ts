@@ -10,6 +10,8 @@ export type DbConnection = {
   name: string;
   schemas: string[];
   notes: string;
+  send_samples: boolean;
+  summarize: boolean;
   host?: string;
   port?: number;
   database?: string;
@@ -22,6 +24,14 @@ export type ConnectionList = {
   can_connect: boolean;
   sslmodes: string[];
   read_only_sql: string;
+};
+export type ConnectionChanges = {
+  name?: string;
+  notes?: string;
+  send_samples?: boolean;
+  summarize?: boolean;
+  descriptions?: Record<string, string>; // merged; "" removes one
+  hidden?: string[]; // replaces
 };
 export type ConnectionForm = {
   host: string;
@@ -74,11 +84,21 @@ export type RunResult = {
   duration_ms: number;
 };
 
+export type SchemaColumn = {
+  name: string;
+  type: string;
+  comment: string; // from the database
+  description: string; // the owner's own, which replaces the comment in the prompt
+  hidden: boolean;
+  references: string | null;
+};
 export type SchemaTable = {
   schema: string;
   name: string;
   comment: string;
-  columns: { name: string; type: string; comment: string; references: string | null }[];
+  description: string;
+  hidden: boolean;
+  columns: SchemaColumn[];
 };
 
 export type HistoryRow = {
@@ -148,7 +168,7 @@ export const api = {
   testConnection: (form: ConnectionForm) => post<{ schemas: string[] }>("/connections/test", form),
   createConnection: (form: ConnectionForm & { name: string; schemas: string[]; notes: string }) =>
     post<DbConnection>("/connections", form),
-  updateConnection: (id: number, changes: { name?: string; notes?: string }) =>
+  updateConnection: (id: number, changes: ConnectionChanges) =>
     request<DbConnection>(`/connections/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
   refreshConnection: (id: number) => post<DbConnection & { tables: number }>(`/connections/${id}/refresh`),
   deleteConnection: (id: number) => request<void>(`/connections/${id}`, { method: "DELETE" }),
