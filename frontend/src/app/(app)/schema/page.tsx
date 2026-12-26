@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { ConnectionSelect, useConnections } from "@/components/connection-select";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,16 +11,26 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type SchemaTable } from "@/lib/api";
 
 export default function SchemaPage() {
-  const [tables, setTables] = useState<SchemaTable[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Results per database: switching shows the loading state, and a slow answer for the previous
+  // database cannot overwrite the current one.
+  const [loaded, setLoaded] = useState<Record<number, { tables: SchemaTable[] | null; error: string | null }>>({});
   const [filter, setFilter] = useState("");
+  const { connections, selected, select } = useConnections();
+  const selectedId = selected?.id;
 
   useEffect(() => {
+    if (selectedId === undefined) return;
     api
-      .schema()
-      .then(setTables)
-      .catch(() => setError("Could not load the schema."));
-  }, []);
+      .schema(selectedId)
+      .then((tables) => setLoaded((all) => ({ ...all, [selectedId]: { tables, error: null } })))
+      .catch((e: unknown) => {
+        const error = e instanceof Error ? e.message : "Could not load the schema.";
+        setLoaded((all) => ({ ...all, [selectedId]: { tables: null, error } }));
+      });
+  }, [selectedId]);
+  const current = selectedId === undefined ? undefined : loaded[selectedId];
+  const tables = current?.tables ?? null;
+  const error = current?.error ?? null;
 
   const term = filter.trim().toLowerCase();
   const shown = (tables ?? []).filter(
@@ -39,6 +50,7 @@ export default function SchemaPage() {
               The tables you can ask about. The comments are also what the model reads.
             </p>
           </div>
+          <ConnectionSelect connections={connections} value={selectedId ?? null} onChange={select} id="schema-connection" />
           <div className="w-full sm:w-64">
             <label htmlFor="schema-filter" className="sr-only">
               Filter tables and columns

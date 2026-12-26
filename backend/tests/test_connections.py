@@ -28,7 +28,9 @@ from tests.test_api import ask, new_client
 
 
 @pytest.fixture(autouse=True)
-def reset_limits() -> None:
+def strict(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Production settings, whatever the local .env says: private hosts refused, fresh rate limits."""
+    monkeypatch.setattr(settings, "allow_private_db_hosts", False)
     limiter.buckets.clear()
 
 
@@ -38,7 +40,7 @@ def key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def local(monkeypatch: pytest.MonkeyPatch, key: None) -> None:
+def local(monkeypatch: pytest.MonkeyPatch, key: None, strict: None) -> None:
     """Allow the local test database, which is on a private address."""
     monkeypatch.setattr(settings, "allow_private_db_hosts", True)
 

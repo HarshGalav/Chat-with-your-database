@@ -2,7 +2,35 @@
 // so requests are same-origin and the httpOnly session cookie is sent automatically.
 
 export type User = { id: number; email: string; is_guest: boolean };
-export type Conversation = { id: number; title: string; created_at: string };
+export type Conversation = { id: number; title: string; created_at: string; connection_id: number };
+
+export type DbConnection = {
+  id: number;
+  kind: "sample" | "postgres";
+  name: string;
+  schemas: string[];
+  notes: string;
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+  created_at: string;
+  refreshed_at: string | null;
+};
+export type ConnectionList = {
+  connections: DbConnection[];
+  can_connect: boolean;
+  sslmodes: string[];
+  read_only_sql: string;
+};
+export type ConnectionForm = {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  sslmode: string;
+};
 export type Column = { name: string; kind: "number" | "date" | "boolean" | "text" };
 export type Chart =
   | { type: "table" }
@@ -108,11 +136,22 @@ export const api = {
   guest: () => post<User>("/auth/guest"),
   logout: () => post<void>("/auth/logout"),
   conversations: () => request<Conversation[]>("/conversations"),
-  createConversation: () => post<Conversation>("/conversations", {}),
+  createConversation: (connectionId?: number) =>
+    post<Conversation>("/conversations", { connection_id: connectionId }),
   conversation: (id: number) => request<{ id: number; title: string; messages: Message[] }>(`/conversations/${id}`),
   deleteConversation: (id: number) => request<void>(`/conversations/${id}`, { method: "DELETE" }),
-  runSql: (sql: string, messageId?: number) => post<RunResult>("/query/run", { sql, message_id: messageId }),
-  schema: () => request<SchemaTable[]>("/schema"),
+  runSql: (sql: string, messageId?: number, connectionId?: number) =>
+    post<RunResult>("/query/run", { sql, message_id: messageId, connection_id: connectionId }),
+  schema: (connectionId?: number) =>
+    request<SchemaTable[]>(connectionId ? `/schema?connection_id=${connectionId}` : "/schema"),
+  connections: () => request<ConnectionList>("/connections"),
+  testConnection: (form: ConnectionForm) => post<{ schemas: string[] }>("/connections/test", form),
+  createConnection: (form: ConnectionForm & { name: string; schemas: string[]; notes: string }) =>
+    post<DbConnection>("/connections", form),
+  updateConnection: (id: number, changes: { name?: string; notes?: string }) =>
+    request<DbConnection>(`/connections/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  refreshConnection: (id: number) => post<DbConnection & { tables: number }>(`/connections/${id}/refresh`),
+  deleteConnection: (id: number) => request<void>(`/connections/${id}`, { method: "DELETE" }),
   history: () => request<HistoryRow[]>("/history"),
   feedback: (messageId: number, rating: 1 | -1) => post<{ rating: number }>(`/messages/${messageId}/feedback`, { rating }),
 };

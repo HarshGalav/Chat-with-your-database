@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
 // End-to-end tests run against a real API and database with the fake LLM, so they need no
@@ -28,6 +29,11 @@ export default defineConfig({
         GUESTS_PER_MINUTE: "1000",
         ASKS_PER_MINUTE: "1000",
         GUEST_ASKS_PER_MINUTE: "1000",
+        CONNECTS_PER_MINUTE: "1000",
+        // A throwaway key per run (Fernet wants 32 bytes in URL-safe base64), and the local test
+        // database is on a private address.
+        CONNECTION_ENCRYPTION_KEY: randomBytes(32).toString("base64").replace(/\+/g, "-").replace(/\//g, "_"),
+        ALLOW_PRIVATE_DB_HOSTS: "true",
       },
       reuseExistingServer: false,
       timeout: 120_000,

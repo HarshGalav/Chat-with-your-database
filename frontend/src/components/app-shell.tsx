@@ -18,6 +18,7 @@ const NAV = [
   { href: "/", label: "Chat" },
   { href: "/schema", label: "Schema" },
   { href: "/history", label: "History" },
+  { href: "/connections", label: "Databases" },
 ];
 
 /** Header and sign-in check for every signed-in page. Redirects to /login without a session. */
@@ -52,14 +53,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Database className="size-5" aria-hidden />
           <span className="hidden sm:inline">Chat with your database</span>
         </Link>
-        <nav aria-label="Main" className="flex gap-1">
+        <nav aria-label="Main" className="flex min-w-0 gap-1 overflow-x-auto">
           {NAV.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               aria-current={pathname === item.href ? "page" : undefined}
               className={cn(
-                "rounded-md px-2.5 py-1.5 text-sm",
+                "shrink-0 rounded-md px-2 py-1.5 text-sm sm:px-2.5",
                 pathname === item.href ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
               )}
             >

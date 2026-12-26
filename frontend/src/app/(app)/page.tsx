@@ -4,11 +4,12 @@ import { Check, Loader2, Menu, MessageSquarePlus, SendHorizontal, Trash2 } from 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AnswerCard } from "@/components/answer-card";
+import { ConnectionSelect, useConnections } from "@/components/connection-select";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { api, askStream, type Conversation, type Message, type Stage } from "@/lib/api";
+import { api, askStream, type Conversation, type DbConnection, type Message, type Stage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const EXAMPLES = [
@@ -36,6 +37,10 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const { connections, selected, select } = useConnections();
+  // A conversation stays on the database it started on; the picker applies to new conversations.
+  const activeConnectionId = conversations?.find((c) => c.id === activeId)?.connection_id ?? selected?.id ?? null;
+  const activeConnection = connections?.find((c) => c.id === activeConnectionId) ?? null;
 
   const refreshConversations = useCallback(() => {
     api
@@ -86,7 +91,7 @@ export default function ChatPage() {
       { id: tempId, role: "user", content: question, payload: null, rating: null, created_at: "" },
     ]);
     try {
-      const id = activeId ?? (await api.createConversation()).id;
+      const id = activeId ?? (await api.createConversation(selected?.id)).id;
       setActiveId(id);
       for await (const event of askStream(id, question)) {
         if (event.event === "stage") setStages((s) => [...(s ?? []), event.data.stage]);
@@ -123,10 +128,10 @@ export default function ChatPage() {
         {list}
       </aside>
       <section className="flex min-w-0 flex-1 flex-col" aria-label="Chat">
-        <div className="flex items-center gap-2 border-b px-3 py-2 md:hidden">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
           <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="sm">
+              <Button variant="ghost" size="sm" className="md:hidden">
                 <Menu className="size-4" /> Conversations
               </Button>
             </SheetTrigger>
@@ -135,6 +140,17 @@ export default function ChatPage() {
               {list}
             </SheetContent>
           </Sheet>
+          <div className="ml-auto md:ml-0">
+            <ConnectionSelect
+              connections={connections}
+              value={activeConnectionId}
+              onChange={select}
+              disabled={activeId !== null || stages !== null}
+            />
+          </div>
+          {activeId !== null && (
+            <span className="text-muted-foreground hidden text-xs sm:inline">Start a new conversation to switch.</span>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -145,7 +161,7 @@ export default function ChatPage() {
                 <Skeleton className="h-40 w-full" />
               </div>
             ) : messages.length === 0 && stages === null ? (
-              <EmptyState onPick={ask} />
+              <EmptyState connection={activeConnection} onPick={ask} />
             ) : (
               messages.map((m) =>
                 m.role === "user" ? (
@@ -229,7 +245,19 @@ function ConversationList(props: {
   );
 }
 
-function EmptyState({ onPick }: { onPick: (question: string) => void }) {
+function EmptyState({ connection, onPick }: { connection: DbConnection | null; onPick: (question: string) => void }) {
+  if (connection && connection.kind !== "sample") {
+    return (
+      <div className="py-8 text-center sm:py-16">
+        <h1 className="text-2xl font-semibold tracking-tight">Ask about {connection.name}</h1>
+        <p className="text-muted-foreground mx-auto mt-2 max-w-md text-sm">
+          Questions run as read-only SQL on the {connection.schemas.join(", ")}{" "}
+          {connection.schemas.length === 1 ? "schema" : "schemas"} of {connection.database}. See the Schema page for
+          the tables the model can use.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="py-8 text-center sm:py-16">
       <h1 className="text-2xl font-semibold tracking-tight">What do you want to know?</h1>
