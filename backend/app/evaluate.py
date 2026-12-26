@@ -212,9 +212,28 @@ def report() -> str:
                 f"{m['questions']} ({run['draft_questions']}) | `{run['file']}` |"
             )
         lines.append("")
+    lines += category_table(latest)
     if any(run["draft_questions"] for run in latest.values()):
         lines += ["> Some questions are still marked `draft`: their gold SQL has not been reviewed by a human yet.", ""]
     return "\n".join(lines)
+
+
+def category_table(latest: dict[tuple[str, str, str], dict[str, Any]]) -> list[str]:
+    """Correct answers per question category, for the test split."""
+    runs = [latest[k] for k in sorted(latest) if k[0] == "test"]
+    if not runs:
+        return []
+    categories = list(dict.fromkeys(r["category"] for run in runs for r in run["results"]))
+    header = "| Model | Config | " + " | ".join(c.replace("_", " ") for c in categories) + " |"
+    lines = ["## Test split by category", "", "Correct / questions in the category.", "", header,
+             "|---|---|" + "---|" * len(categories)]  # fmt: skip
+    for run in runs:
+        cells = []
+        for category in categories:
+            results = [r for r in run["results"] if r["category"] == category]
+            cells.append(f"{sum(r['correct'] for r in results)}/{len(results)}")
+        lines.append(f"| {run['model']} | {run['config']} | " + " | ".join(cells) + " |")
+    return [*lines, ""]
 
 
 def fmt(value: float | None) -> str:
