@@ -61,18 +61,26 @@ class OpenAICompatClient:
         return str(response.json()["choices"][0]["message"]["content"])
 
 
-# Canned answers for the fake provider, matched by a word in the question.
+# Canned answers for the fake provider, matched by phrases in the question.
 FAKE_SQL = [
-    ("overdue", "SELECT count(*) AS loans_90_plus FROM lending.loans WHERE days_past_due >= 90", ["90+ days overdue"]),
-    ("product", "SELECT product, count(*) AS loans FROM lending.loans GROUP BY product ORDER BY loans DESC", []),
     (
-        "month",
+        ("overdue", "past due"),
+        "SELECT count(*) AS loans_90_plus FROM lending.loans WHERE days_past_due >= 90",
+        ["90+ days overdue"],
+    ),
+    (("product",), "SELECT product, count(*) AS loans FROM lending.loans GROUP BY product ORDER BY loans DESC", []),
+    (
+        ("month",),
         "SELECT date_trunc('month', ordered_at)::date AS month, sum(total_inr) AS revenue FROM store.orders "
         "WHERE status <> 'cancelled' GROUP BY 1 ORDER BY 1",
         ["Revenue excludes cancelled orders"],
     ),
-    ("state", "SELECT state, count(*) AS borrowers FROM lending.borrowers GROUP BY state ORDER BY borrowers DESC", []),
-    ("customer", "SELECT customer_id, full_name, city FROM store.customers ORDER BY customer_id LIMIT 20", []),
+    (
+        ("state",),
+        "SELECT state, count(*) AS borrowers FROM lending.borrowers GROUP BY state ORDER BY borrowers DESC",
+        [],
+    ),
+    (("customer",), "SELECT customer_id, full_name, city FROM store.customers ORDER BY customer_id LIMIT 20", []),
 ]
 
 
@@ -111,8 +119,8 @@ class FakeClient:
                     "clarifying_question": "Best by which measure: revenue, units sold or rating?",
                 }
             )
-        for word, sql, assumptions in FAKE_SQL:
-            if word in question:
+        for phrases, sql, assumptions in FAKE_SQL:
+            if any(p in question for p in phrases):
                 return json.dumps(
                     {"answerable": True, "sql": sql, "assumptions": assumptions, "clarifying_question": None}
                 )

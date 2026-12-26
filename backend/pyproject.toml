@@ -25,7 +25,13 @@ build-backend = "hatchling.build"
 packages = ["app"]
 
 [dependency-groups]
-dev = ["mypy>=1.13", "pytest>=8.3", "ruff>=0.8"]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pyyaml>=6.0.5",
+    "ruff>=0.8",
+    "types-pyyaml>=6.0.12.20261226",
+]
 
 [tool.ruff]
 line-length = 120
@@ -33,7 +39,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "SIM"]
-ignore = ["S101", "S311", "S608"]  # asserts in tests; random is for synthetic data; SQL is built from constants
+ignore = ["S101", "S311", "S607", "S608"]  # asserts in tests; random is for synthetic data; git is found on PATH; SQL is built from constants
 
 [tool.mypy]
 strict = true

@@ -1,0 +1,650 @@
+# Evaluation questions with hand-checkable gold SQL.
+#
+# status: draft      -> written by Claude, not yet reviewed by a human. Change to "reviewed" after checking.
+# split:  dev        -> may be used for tuning prompts and code
+#         test       -> used only for reported numbers
+# expect: answer     -> gold_sql gives the correct result
+#         clarify    -> the question is ambiguous; the right response is a clarifying question
+#         unanswerable -> the data cannot answer it; the right response is to say so
+# ordered: true      -> row order matters (the question asks for an order)
+#
+# Results are compared as row sets, not SQL text. Extra columns in the model's answer are allowed;
+# numbers are compared after rounding to 2 decimals. The data snapshot date is 2025-06-30.
+
+questions:
+  # ---------------- simple filters ----------------
+  - id: s01
+    split: dev
+    category: simple
+    status: draft
+    expect: answer
+    question: How many loans are 90 or more days past due?
+    gold_sql: SELECT count(*) FROM lending.loans WHERE days_past_due >= 90
+  - id: s02
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many borrowers have not completed KYC verification?
+    gold_sql: SELECT count(*) FROM lending.borrowers WHERE NOT kyc_verified
+  - id: s03
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many branches are in the West region?
+    gold_sql: SELECT count(*) FROM lending.branches WHERE region = 'West'
+  - id: s04
+    split: dev
+    category: simple
+    status: draft
+    expect: answer
+    question: How many home loans have a principal above 1 crore rupees?
+    gold_sql: SELECT count(*) FROM lending.loans WHERE product = 'home' AND principal_inr > 10000000
+  - id: s05
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many loans have been written off?
+    gold_sql: SELECT count(*) FROM lending.loans WHERE status = 'written_off'
+  - id: s06
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many borrowers have a credit score below 600?
+    gold_sql: SELECT count(*) FROM lending.borrowers WHERE credit_score < 600
+  - id: s07
+    split: dev
+    category: simple
+    status: draft
+    expect: answer
+    question: How many products are no longer sold?
+    gold_sql: SELECT count(*) FROM store.products WHERE NOT is_active
+  - id: s08
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many customers are prime members?
+    gold_sql: SELECT count(*) FROM store.customers WHERE is_prime
+  - id: s09
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many orders were paid with cash on delivery?
+    gold_sql: SELECT count(*) FROM store.orders WHERE payment_method = 'cod'
+  - id: s10
+    split: dev
+    category: simple
+    status: draft
+    expect: answer
+    question: List the names of books priced above 500 rupees.
+    gold_sql: SELECT name FROM store.products WHERE category = 'books' AND price_inr > 500
+  - id: s11
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many orders have been cancelled?
+    gold_sql: SELECT count(*) FROM store.orders WHERE status = 'cancelled'
+  - id: s12
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many refunds were issued because the item was damaged?
+    gold_sql: SELECT count(*) FROM store.refunds WHERE reason = 'damaged'
+  - id: s13
+    split: dev
+    category: simple
+    status: draft
+    expect: answer
+    question: What is the highest interest rate on any personal loan?
+    gold_sql: SELECT max(interest_rate_pct) FROM lending.loans WHERE product = 'personal'
+  - id: s14
+    split: test
+    category: simple
+    status: draft
+    expect: answer
+    question: How many customers live in Kerala?
+    gold_sql: SELECT count(*) FROM store.customers WHERE state = 'Kerala'
+
+  # ---------------- joins ----------------
+  - id: j01
+    split: dev
+    category: join
+    status: draft
+    expect: answer
+    question: How many loans were disbursed by branches in Tamil Nadu?
+    gold_sql: >-
+      SELECT count(*) FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id
+      WHERE b.state = 'Tamil Nadu'
+  - id: j02
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: What is the total outstanding principal of defaulted loans taken by farmers?
+    gold_sql: >-
+      SELECT sum(l.outstanding_principal_inr) FROM lending.loans l
+      JOIN lending.borrowers b ON b.borrower_id = l.borrower_id
+      WHERE l.status = 'defaulted' AND b.occupation = 'farmer'
+  - id: j03
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: How many gold loans are secured by gold coins?
+    gold_sql: >-
+      SELECT count(DISTINCT l.loan_id) FROM lending.loans l JOIN lending.collateral c ON c.loan_id = l.loan_id
+      WHERE l.product = 'gold' AND c.description ILIKE '%coins%'
+  - id: j04
+    split: dev
+    category: join
+    status: draft
+    expect: answer
+    question: Which region's branches have disbursed the most loans?
+    gold_sql: >-
+      SELECT b.region FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id
+      GROUP BY b.region ORDER BY count(*) DESC LIMIT 1
+  - id: j05
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: How many loans has each branch region disbursed?
+    gold_sql: >-
+      SELECT b.region, count(*) FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id
+      GROUP BY b.region
+  - id: j06
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: How many prime customers have had at least one order returned?
+    gold_sql: >-
+      SELECT count(DISTINCT c.customer_id) FROM store.customers c JOIN store.orders o ON o.customer_id = c.customer_id
+      WHERE c.is_prime AND o.status = 'returned'
+  - id: j07
+    split: dev
+    category: join
+    status: draft
+    expect: answer
+    question: What is the total quantity of sports products sold, excluding cancelled orders?
+    gold_sql: >-
+      SELECT sum(oi.quantity) FROM store.order_items oi
+      JOIN store.orders o ON o.order_id = oi.order_id
+      JOIN store.products p ON p.product_id = oi.product_id
+      WHERE p.category = 'sports' AND o.status <> 'cancelled'
+  - id: j08
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: What is the total amount refunded to customers in Maharashtra?
+    gold_sql: >-
+      SELECT sum(r.amount_inr) FROM store.refunds r
+      JOIN store.orders o ON o.order_id = r.order_id
+      JOIN store.customers c ON c.customer_id = o.customer_id
+      WHERE c.state = 'Maharashtra'
+  - id: j09
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: Which customer has spent the most on orders that were not cancelled? Give their name.
+    gold_sql: >-
+      SELECT c.full_name FROM store.customers c JOIN store.orders o ON o.customer_id = c.customer_id
+      WHERE o.status <> 'cancelled' GROUP BY c.customer_id, c.full_name ORDER BY sum(o.total_inr) DESC LIMIT 1
+  - id: j10
+    split: dev
+    category: join
+    status: draft
+    expect: answer
+    question: How many loans were taken by borrowers who were 60 or older on 2025-06-30?
+    gold_sql: >-
+      SELECT count(*) FROM lending.loans l JOIN lending.borrowers b ON b.borrower_id = l.borrower_id
+      WHERE b.date_of_birth <= DATE '1965-06-30'
+  - id: j11
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: Which branch disbursed the highest total principal in gold loans? Give the branch name.
+    gold_sql: >-
+      SELECT b.name FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id
+      WHERE l.product = 'gold' GROUP BY b.branch_id, b.name ORDER BY sum(l.principal_inr) DESC LIMIT 1
+  - id: j12
+    split: test
+    category: join
+    status: draft
+    expect: answer
+    question: What is the average order value for prime and for non-prime customers, across all orders?
+    gold_sql: >-
+      SELECT c.is_prime, round(avg(o.total_inr), 2) FROM store.orders o
+      JOIN store.customers c ON c.customer_id = o.customer_id GROUP BY c.is_prime
+
+  # ---------------- aggregates ----------------
+  - id: a01
+    split: dev
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the total outstanding principal across all active loans?
+    gold_sql: SELECT sum(outstanding_principal_inr) FROM lending.loans WHERE status = 'active'
+  - id: a02
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the average interest rate for each loan product?
+    gold_sql: SELECT product, round(avg(interest_rate_pct), 2) FROM lending.loans GROUP BY product
+  - id: a03
+    split: dev
+    category: aggregate
+    status: draft
+    expect: answer
+    question: How many loans are there in each status?
+    gold_sql: SELECT status, count(*) FROM lending.loans GROUP BY status
+  - id: a04
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the median principal of two-wheeler loans?
+    gold_sql: >-
+      SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY principal_inr) FROM lending.loans
+      WHERE product = 'two_wheeler'
+  - id: a05
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What percentage of all loans are 90 or more days past due?
+    gold_sql: >-
+      SELECT round(100.0 * count(*) FILTER (WHERE days_past_due >= 90) / count(*), 2) FROM lending.loans
+  - id: a06
+    split: dev
+    category: aggregate
+    status: draft
+    expect: answer
+    question: Which loan product has the highest share of loans that are defaulted or written off?
+    gold_sql: >-
+      SELECT product FROM lending.loans GROUP BY product
+      ORDER BY avg(CASE WHEN status IN ('defaulted', 'written_off') THEN 1.0 ELSE 0 END) DESC LIMIT 1
+  - id: a07
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the average price of active products in each category?
+    gold_sql: SELECT category, round(avg(price_inr), 2) FROM store.products WHERE is_active GROUP BY category
+  - id: a08
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: How many orders used each payment method?
+    gold_sql: SELECT payment_method, count(*) FROM store.orders GROUP BY payment_method
+  - id: a09
+    split: dev
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the total revenue from delivered orders?
+    gold_sql: SELECT sum(total_inr) FROM store.orders WHERE status = 'delivered'
+  - id: a10
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: Which product category has the highest average margin per product (price minus cost)?
+    gold_sql: SELECT category FROM store.products GROUP BY category ORDER BY avg(price_inr - cost_inr) DESC LIMIT 1
+  - id: a11
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the average refund amount for each refund reason?
+    gold_sql: SELECT reason, round(avg(amount_inr), 2) FROM store.refunds GROUP BY reason
+  - id: a12
+    split: dev
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the average number of order lines per order?
+    gold_sql: SELECT round(count(*)::numeric / count(DISTINCT order_id), 2) FROM store.order_items
+  - id: a13
+    split: test
+    category: aggregate
+    status: draft
+    expect: answer
+    question: What is the total late fee charged across all repayments?
+    gold_sql: SELECT sum(late_fee_inr) FROM lending.repayments
+
+  # ---------------- dates ----------------
+  - id: d01
+    split: dev
+    category: date
+    status: draft
+    expect: answer
+    question: How many loans were disbursed in 2024?
+    gold_sql: SELECT count(*) FROM lending.loans WHERE disbursed_on >= DATE '2024-01-01' AND disbursed_on < DATE '2025-01-01'
+  - id: d02
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: How many loans were disbursed in each calendar year? Show the year as a number.
+    gold_sql: SELECT extract(year FROM disbursed_on), count(*) FROM lending.loans GROUP BY 1
+  - id: d03
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: For each month of 2024, what was the revenue from orders that were not cancelled? Show the month number.
+    gold_sql: >-
+      SELECT extract(month FROM ordered_at), sum(total_inr) FROM store.orders
+      WHERE ordered_at >= DATE '2024-01-01' AND ordered_at < DATE '2025-01-01' AND status <> 'cancelled' GROUP BY 1
+  - id: d04
+    split: dev
+    category: date
+    status: draft
+    expect: answer
+    question: How many orders were placed in June 2025?
+    gold_sql: SELECT count(*) FROM store.orders WHERE ordered_at >= DATE '2025-06-01' AND ordered_at < DATE '2025-07-01'
+  - id: d05
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: How many instalments that were due in 2024 were paid after their due date?
+    gold_sql: >-
+      SELECT count(*) FROM lending.repayments
+      WHERE due_date >= DATE '2024-01-01' AND due_date < DATE '2025-01-01' AND paid_on > due_date
+  - id: d06
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: How many instalments that fell due in May 2025 are still unpaid?
+    gold_sql: >-
+      SELECT count(*) FROM lending.repayments
+      WHERE due_date >= DATE '2025-05-01' AND due_date < DATE '2025-06-01' AND paid_on IS NULL
+  - id: d07
+    split: dev
+    category: date
+    status: draft
+    expect: answer
+    question: Which month of 2024 had the most orders? Give the month number.
+    gold_sql: >-
+      SELECT extract(month FROM ordered_at) FROM store.orders
+      WHERE ordered_at >= DATE '2024-01-01' AND ordered_at < DATE '2025-01-01' GROUP BY 1 ORDER BY count(*) DESC LIMIT 1
+  - id: d08
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: How many loans mature after the end of 2030?
+    gold_sql: SELECT count(*) FROM lending.loans WHERE maturity_date > DATE '2030-12-31'
+  - id: d09
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: How many customers signed up in 2023?
+    gold_sql: >-
+      SELECT count(*) FROM store.customers
+      WHERE signed_up_at >= DATE '2023-01-01' AND signed_up_at < DATE '2024-01-01'
+  - id: d10
+    split: dev
+    category: date
+    status: draft
+    expect: answer
+    question: How many loans were fully repaid and closed in 2025?
+    gold_sql: SELECT count(*) FROM lending.loans WHERE status = 'closed' AND closed_on >= DATE '2025-01-01'
+  - id: d11
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: How many gold loans were disbursed in the first quarter of 2025?
+    gold_sql: >-
+      SELECT count(*) FROM lending.loans
+      WHERE product = 'gold' AND disbursed_on >= DATE '2025-01-01' AND disbursed_on < DATE '2025-04-01'
+  - id: d12
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: On what date was the most recent loan disbursed?
+    gold_sql: SELECT max(disbursed_on) FROM lending.loans
+  - id: d13
+    split: dev
+    category: date
+    status: draft
+    expect: answer
+    question: How many orders were placed on a Saturday or Sunday?
+    gold_sql: SELECT count(*) FROM store.orders WHERE extract(isodow FROM ordered_at) IN (6, 7)
+  - id: d14
+    split: test
+    category: date
+    status: draft
+    expect: answer
+    question: What was the total revenue from non-cancelled orders in October and November 2024 combined?
+    gold_sql: >-
+      SELECT sum(total_inr) FROM store.orders
+      WHERE ordered_at >= DATE '2024-10-01' AND ordered_at < DATE '2024-12-01' AND status <> 'cancelled'
+
+  # ---------------- multi-step ----------------
+  - id: m01
+    split: dev
+    category: multi_step
+    status: draft
+    expect: answer
+    question: How many borrowers have more than one loan?
+    gold_sql: >-
+      SELECT count(*) FROM (SELECT borrower_id FROM lending.loans GROUP BY borrower_id HAVING count(*) > 1) t
+  - id: m02
+    split: dev
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Which 5 branch states have the highest total disbursed principal?
+    gold_sql: >-
+      SELECT b.state FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id
+      GROUP BY b.state ORDER BY sum(l.principal_inr) DESC LIMIT 5
+  - id: m03
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: For each loan product, what percentage of its loans are 90 or more days past due?
+    gold_sql: >-
+      SELECT product, round(100.0 * count(*) FILTER (WHERE days_past_due >= 90) / count(*), 2)
+      FROM lending.loans GROUP BY product
+  - id: m04
+    split: dev
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Which customers have placed more than 15 orders? Give their names.
+    gold_sql: >-
+      SELECT c.full_name FROM store.customers c JOIN store.orders o ON o.customer_id = c.customer_id
+      GROUP BY c.customer_id, c.full_name HAVING count(*) > 15
+  - id: m05
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Which product sold the most units in 2024, counting only orders that were not cancelled? Give its name.
+    gold_sql: >-
+      SELECT p.name FROM store.order_items oi
+      JOIN store.orders o ON o.order_id = oi.order_id
+      JOIN store.products p ON p.product_id = oi.product_id
+      WHERE o.ordered_at >= DATE '2024-01-01' AND o.ordered_at < DATE '2025-01-01' AND o.status <> 'cancelled'
+      GROUP BY p.product_id, p.name ORDER BY sum(oi.quantity) DESC LIMIT 1
+  - id: m06
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: For each branch region, what percentage of loans are 90 or more days past due?
+    gold_sql: >-
+      SELECT b.region, round(100.0 * count(*) FILTER (WHERE l.days_past_due >= 90) / count(*), 2)
+      FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id GROUP BY b.region
+  - id: m07
+    split: dev
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Among loans that are overdue at all, what is the average number of days past due?
+    gold_sql: SELECT round(avg(days_past_due), 2) FROM lending.loans WHERE days_past_due > 0
+  - id: m08
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: How many borrowers have both a gold loan and a personal loan?
+    gold_sql: >-
+      SELECT count(*) FROM (SELECT borrower_id FROM lending.loans GROUP BY borrower_id
+      HAVING bool_or(product = 'gold') AND bool_or(product = 'personal')) t
+  - id: m09
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Of the orders that were either delivered or returned, what percentage were returned?
+    gold_sql: >-
+      SELECT round(100.0 * count(*) FILTER (WHERE status = 'returned') / count(*), 2) FROM store.orders
+      WHERE status IN ('delivered', 'returned')
+  - id: m10
+    split: dev
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Which brand has the highest revenue (sum of line totals) from orders that were not cancelled?
+    gold_sql: >-
+      SELECT p.brand FROM store.order_items oi
+      JOIN store.orders o ON o.order_id = oi.order_id
+      JOIN store.products p ON p.product_id = oi.product_id
+      WHERE o.status <> 'cancelled' GROUP BY p.brand ORDER BY sum(oi.line_total_inr) DESC LIMIT 1
+  - id: m11
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: How many customers have never placed an order?
+    gold_sql: >-
+      SELECT count(*) FROM store.customers c
+      WHERE NOT EXISTS (SELECT 1 FROM store.orders o WHERE o.customer_id = c.customer_id)
+  - id: m12
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: Which branch has the most written-off loans? Give the branch name.
+    gold_sql: >-
+      SELECT b.name FROM lending.loans l JOIN lending.branches b ON b.branch_id = l.branch_id
+      WHERE l.status = 'written_off' GROUP BY b.branch_id, b.name ORDER BY count(*) DESC LIMIT 1
+  - id: m13
+    split: test
+    category: multi_step
+    status: draft
+    expect: answer
+    question: What is the total outstanding principal of defaulted loans that are secured by property?
+    gold_sql: >-
+      SELECT sum(l.outstanding_principal_inr) FROM lending.loans l
+      WHERE l.status = 'defaulted'
+        AND EXISTS (SELECT 1 FROM lending.collateral c WHERE c.loan_id = l.loan_id AND c.collateral_type = 'property')
+
+  # ---------------- ambiguous: should ask a clarifying question ----------------
+  - id: q01
+    split: dev
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: Which branch is performing best?
+  - id: q02
+    split: test
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: Show me the big loans.
+  - id: q03
+    split: test
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: How are sales doing?
+  - id: q04
+    split: dev
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: Which borrowers are risky?
+  - id: q05
+    split: test
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: What is the average loan?
+  - id: q06
+    split: dev
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: Who are our top customers?
+  - id: q07
+    split: test
+    category: ambiguous
+    status: draft
+    expect: clarify
+    question: How many loans went bad recently?
+
+  # ---------------- unanswerable: the data does not contain the answer ----------------
+  - id: u01
+    split: dev
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: How many employees work at each branch?
+  - id: u02
+    split: test
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: What was the RBI repo rate when each loan was disbursed?
+  - id: u03
+    split: test
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: Which marketing campaign brought in the most customers?
+  - id: u04
+    split: dev
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: How many units of each product are in stock in the warehouse?
+  - id: u05
+    split: test
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: How many people visited the store website last month?
+  - id: u06
+    split: dev
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: What will the NPA rate be next year?
+  - id: u07
+    split: test
+    category: unanswerable
+    status: draft
+    expect: unanswerable
+    question: What are the phone numbers of borrowers in Delhi?

@@ -1,4 +1,4 @@
-.PHONY: up down reset logs seed migrate lint typecheck test check
+.PHONY: up down reset logs seed migrate lint typecheck test check eval report
 
 BACKEND = cd backend && uv run
 
@@ -34,3 +34,9 @@ test:
 	$(BACKEND) pytest -q
 
 check: lint typecheck test
+
+eval: ## run the eval: make eval SPLIT=test CONFIG="a b c d"
+	$(BACKEND) python -m app.evaluate run --split $(or $(SPLIT),dev) --config $(or $(CONFIG),d)
+
+report:
+	$(BACKEND) python -m app.evaluate report
