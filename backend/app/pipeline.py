@@ -384,7 +384,10 @@ def ask(
         try:
             reply = llm.chat(messages, json_schema=ANSWER_SCHEMA)
         except httpx.HTTPError as e:
-            result.error = f"The language model is unavailable: {type(e).__name__}"
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429:
+                result.error = "The language model's rate limit was reached (free tier). Try again in a minute."
+            else:
+                result.error = f"The language model is unavailable: {type(e).__name__}"
             break
         finally:
             result.timings_ms["write_sql"] = result.timings_ms.get("write_sql", 0) + ms_since(t0)

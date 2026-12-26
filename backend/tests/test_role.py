@@ -96,7 +96,7 @@ def test_role_cannot_become_another_role() -> None:
 
 
 def test_role_cannot_connect_to_app_db() -> None:
-    dsn = settings.demo_reader_dsn.rsplit("/", 1)[0] + "/app_db"
+    dsn = settings.demo_reader_dsn.replace("/demo_db?", "/app_db?")
     with pytest.raises(psycopg.OperationalError, match="permission denied"):
         psycopg.connect(dsn)
 

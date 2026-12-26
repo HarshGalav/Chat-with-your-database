@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     db_host: str = "localhost"
     db_port: int = 5433
+    db_sslmode: str = "prefer"  # "require" for a managed Postgres such as Neon
     app_db_password: str
     demo_owner_password: str
     demo_reader_password: str
@@ -27,7 +28,7 @@ class Settings(BaseSettings):
     guest_asks_per_minute: int = 6
 
     def _dsn(self, user: str, password: str, db: str) -> str:
-        return f"postgresql://{user}:{password}@{self.db_host}:{self.db_port}/{db}"
+        return f"postgresql://{user}:{password}@{self.db_host}:{self.db_port}/{db}?sslmode={self.db_sslmode}"
 
     @property
     def app_dsn(self) -> str:

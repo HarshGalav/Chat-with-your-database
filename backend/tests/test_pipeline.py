@@ -2,6 +2,7 @@
 
 import json
 
+import httpx
 import psycopg
 import pytest
 
@@ -200,3 +201,13 @@ def test_summary_of_a_long_result_sees_its_first_and_last_rows() -> None:
     assert result.row_count > 20
     assert f"returned {result.row_count} rows" in user
     assert "2025-06" in user  # the last month is in the summary's data, not only the first 20
+
+
+def test_llm_rate_limit_gets_a_clear_message() -> None:
+    def rate_limited(messages: list[Message]) -> None:
+        request = httpx.Request("POST", "https://llm.example/v1/chat/completions")
+        raise httpx.HTTPStatusError("429", request=request, response=httpx.Response(429, request=request))
+
+    result = ask("How many loans are 90+ days overdue?", FakeClient(on_call=rate_limited))
+    assert result.status == "failed"
+    assert result.error is not None and "rate limit" in result.error
