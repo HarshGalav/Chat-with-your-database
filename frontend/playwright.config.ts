@@ -8,6 +8,7 @@ const WEB_PORT = 3001;
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
+  expect: { timeout: 15_000 }, // the default 5 s is too tight on a loaded laptop or a CI runner
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
