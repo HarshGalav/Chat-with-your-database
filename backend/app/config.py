@@ -19,7 +19,12 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_api_model: str = ""
 
-    session_secret: str
+    cookie_secure: bool = False  # set true when served over HTTPS
+    allowed_origins: str = "http://localhost:3000"  # comma-separated; checked on state-changing requests
+    auth_per_minute: int = 10  # login/register attempts per IP and email
+    guests_per_minute: int = 10  # demo accounts created per IP
+    asks_per_minute: int = 20
+    guest_asks_per_minute: int = 6
 
     def _dsn(self, user: str, password: str, db: str) -> str:
         return f"postgresql://{user}:{password}@{self.db_host}:{self.db_port}/{db}"
