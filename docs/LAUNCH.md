@@ -8,7 +8,6 @@ What's left before inviting people, what to upgrade when, and draft posts. Every
 2. Optional: set `RESEND_API_KEY` for email verification and password reset. Without a verified domain, Resend only delivers to your own address, so verify a domain first.
 3. Set `ADMIN_EMAILS` to your email, and add an UptimeRobot monitor on `/health` ([OPERATIONS.md](OPERATIONS.md)).
 4. Connect a test database of your own from the live site, ask a few questions, then disconnect it.
-5. Choose a license if you want others to reuse the code. The repository has none yet, which means all rights reserved.
 
 ## Custom domain (optional, about $10 a year)
 

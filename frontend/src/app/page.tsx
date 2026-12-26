@@ -152,7 +152,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="text-muted-foreground mx-auto flex max-w-5xl flex-wrap gap-x-4 gap-y-1 px-4 py-8 text-sm">
-        <span>A free project by one developer.</span>
+        <span>Free and open source (MIT).</span>
         <a href={REPO} className="hover:text-foreground underline-offset-4 hover:underline">
           Source code
         </a>

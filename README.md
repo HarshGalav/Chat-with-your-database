@@ -178,3 +178,7 @@ docs/           DEPLOY.md · OPERATIONS.md · LAUNCH.md · DEMO_SCRIPT.md
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the backend checks, the frontend checks and Playwright against a real Postgres with `LLM_PROVIDER=fake`, so it needs no API key.
+
+## License
+
+[MIT](LICENSE)
