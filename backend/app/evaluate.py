@@ -209,6 +209,9 @@ def report() -> str:
         "- **False refusal rate**: answerable questions where the model declined or asked instead",
         "- **Retry rate**: questions that needed at least one retry",
         "- **Median latency**: per question, SQL generation and execution (the summary step is skipped)",
+        "- **Commit**: the code the run used. Runs from different commits used different prompts and code.",
+        "- **Configs e and f** (phase 10): d with every database comment removed (e), then with only the short",
+        "  descriptions in `eval/descriptions.yaml` (f), applied the way the app applies an owner's descriptions.",
         "",
     ]
     if not latest:
@@ -221,8 +224,8 @@ def report() -> str:
             f"## {split} split",
             "",
             "| Model | Config | Exec. accuracy | Valid SQL | Unanswerable detection | False refusals | Retry rate | "
-            "Median latency | Questions (draft) | Run file |",
-            "|---|---|---|---|---|---|---|---|---|---|",
+            "Median latency | Questions (draft) | Commit | Run file |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for key in keys:
             run, m = latest[key], latest[key]["metrics"]
@@ -230,7 +233,7 @@ def report() -> str:
                 f"| {run['model']} | {run['config']}: {run['config_label']} | {fmt(m['execution_accuracy'])} | "
                 f"{fmt(m['valid_sql_rate'])} | {fmt(m['unanswerable_detection'])} | {fmt(m['false_refusal_rate'])} | "
                 f"{fmt(m['retry_rate'])} | {m['median_latency_ms'] / 1000:.1f} s | "
-                f"{m['questions']} ({run['draft_questions']}) | `{run['file']}` |"
+                f"{m['questions']} ({run['draft_questions']}) | `{run.get('git_commit', '?')}` | `{run['file']}` |"
             )
         lines.append("")
     lines += category_table(latest)
