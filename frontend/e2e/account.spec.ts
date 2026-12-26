@@ -49,3 +49,14 @@ test("privacy and terms pages are public, and reset needs email to be set up", a
   await page.getByRole("button", { name: "Send link" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "not set up" })).toBeVisible();
 });
+
+test("landing page: try the sample database without signing up", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Ask your Postgres database questions in plain English" })).toBeVisible();
+  await page.getByRole("button", { name: "Try the sample database" }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page.getByRole("heading", { name: "What do you want to know?" })).toBeVisible();
+  // Signed in: the landing page sends you to the app.
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/chat$/);
+});

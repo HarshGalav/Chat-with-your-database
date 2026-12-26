@@ -12,7 +12,7 @@ async function ask(page: Page, question: string) {
 }
 
 test("signed-out visitors are sent to the login page", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/chat");
   await expect(page).toHaveURL(/\/login$/);
 });
 

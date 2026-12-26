@@ -31,7 +31,15 @@ export default function AccountPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-4 p-4">
-        <h1 className="text-xl font-semibold">Account</h1>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h1 className="text-xl font-semibold">Account</h1>
+          <a
+            className="text-muted-foreground text-sm underline underline-offset-4"
+            href="https://github.com/HarshGalav/Chat-with-your-database/issues/new"
+          >
+            Send feedback or report a problem
+          </a>
+        </div>
         <Card>
           <CardHeader>
             <CardTitle>{user.is_guest ? "Demo account" : user.email}</CardTitle>

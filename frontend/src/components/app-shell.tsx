@@ -15,7 +15,7 @@ const UserContext = createContext<User | null>(null);
 export const useUser = () => useContext(UserContext);
 
 const NAV = [
-  { href: "/", label: "Chat" },
+  { href: "/chat", label: "Chat" },
   { href: "/schema", label: "Schema" },
   { href: "/history", label: "History" },
   { href: "/connections", label: "Databases" },
@@ -49,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
-        <Link href="/" className="mr-2 flex items-center gap-2 font-semibold">
+        <Link href="/chat" className="mr-2 flex items-center gap-2 font-semibold">
           <Database className="size-5" aria-hidden />
           <span className="hidden sm:inline">Chat with your database</span>
         </Link>

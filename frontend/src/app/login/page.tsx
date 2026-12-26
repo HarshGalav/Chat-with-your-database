@@ -26,7 +26,7 @@ export default function LoginPage() {
     setError(null);
     try {
       await action();
-      router.replace("/");
+      router.replace("/chat");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
       setBusy(false);

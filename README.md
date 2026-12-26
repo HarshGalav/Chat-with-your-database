@@ -2,7 +2,7 @@
 
 Ask a question in plain English and get the answer as a table, a chart and the exact SQL that produced it. It runs on a free 3B model on an 8 GB laptop, and it treats everything the model writes as untrusted.
 
-**Live demo: https://chat-with-your-database-bay.vercel.app** (click "Try the demo", no sign-up needed)
+**Live demo: https://chat-with-your-database-bay.vercel.app** ("Try the sample database" needs no sign-up; a free account can connect your own Postgres)
 
 > The demo runs entirely on free tiers (Vercel, Render, Neon, Groq's `openai/gpt-oss-120b`). The first request after 15 idle minutes takes about a minute while the API wakes up. The free LLM quota allows only a few dozen questions a day, so you may see a "rate limit" message. The eval numbers below are for the local 3B model, not the hosted one.
 
@@ -14,6 +14,8 @@ Ask a question in plain English and get the answer as a table, a chart and the e
 - **Four independent safety layers.** 78 attack tests were written before the validator. A separate test runs writes and DDL straight through the database role with the validator bypassed, and Postgres refuses them.
 - **Measured accuracy.** 80 questions with gold SQL, compared by result set rather than SQL text, plus an ablation of what each part of the prompt adds. Every number below comes from a saved run file.
 - **No frameworks around the LLM.** No LangChain or LlamaIndex. The pipeline is one file, [backend/app/pipeline.py](backend/app/pipeline.py).
+- **Connect your own Postgres, safely.** Logins that can write are refused. Internal network addresses are blocked. Credentials are encrypted. The schema is read from the catalog and `pg_stats`, never by scanning tables. You can describe tables in your own words, hide them, choose what reaches the LLM, and turn 👍 answers into examples.
+- **Built to be run.** Email verification and password reset, data export and account deletion, a daily quota, your own LLM key, scrubbed error tracking, an admin page, and a tested restore from backup ([docs/OPERATIONS.md](docs/OPERATIONS.md)).
 
 ## Run it
 
@@ -70,15 +72,18 @@ From [eval/RESULTS.md](eval/RESULTS.md), which is generated from the JSON files 
 | a: schema only | 54.8% | 88.1% | 0.0% | 0.0% | 0.0% | 6.0 s |
 | b: + comments | 66.7% | 85.7% | 12.5% | 0.0% | 0.0% | 6.4 s |
 | c: + sample values | 71.4% | 88.1% | 25.0% | 0.0% | 0.0% | 7.9 s |
-| d: + error retry | 71.4% | 88.1% | 50.0% | 11.9% | 14.0% | 9.2 s |
+| d: + error retry | 71.4% | 85.7% | 50.0% | 14.3% | 16.0% | 11.3 s |
+| e: d without database comments | 73.8% | 88.1% | 62.5% | 11.9% | 16.0% | 10.1 s |
+| f: e + short owner descriptions | 66.7% | 88.1% | 62.5% | 11.9% | 18.0% | 10.3 s |
 
-Test split, config d, by category (correct / questions): simple 9/9, join 3/8, aggregate 6/8, date 8/9, multi-step 4/8, ambiguous 0/4, unanswerable 4/4.
+a–c ran on the v1 code. d–f ran on today's code, which has the multi-database prompt (RESULTS.md lists each run's commit). Test split, config d, by category (correct / questions): simple 9/9, join 4/8, aggregate 6/8, date 7/9, multi-step 4/8, ambiguous 0/4, unanswerable 4/4.
 
 **What the numbers say:**
-- **Column comments are the biggest single gain** (+12 points). They carry business meaning the schema can't: what "overdue" means, that amounts are in INR, which status values count as revenue.
-- **Sample values help with filters on categorical columns** (+5 points).
-- **The retry step didn't raise accuracy on test.** Its prompt tells the model it may give up when an error can't be fixed. That doubled unanswerable detection (25% → 50%) but cost 11.9% false refusals. This is a real trade-off, not a free win.
-- **The 3B model never asked a clarifying question on the 4 ambiguous test questions.** It picks an interpretation and states it under assumptions instead.
+- **Comments helped only when sample values were missing.** Going from a to b, comments added 12 points. But once sample values and the retry step are in the prompt, removing every comment (e) didn't hurt: 73.8% against 71.4%, one question. Most of what the comments said is also visible in the values, such as status names and date ranges.
+- **Short owner descriptions didn't help this model** (f, 66.7%). The difference from e is 3 of 42 answerable questions, which is within the noise of a test this size. So the "describe your data" feature has no measured accuracy gain with a 3B model. Whether it helps a larger model, or a schema with cryptic column names, isn't measured yet.
+- **Sample values help with filters on categorical columns** (+5 points from b to c).
+- **The retry step trades false refusals for unanswerable detection.** Its prompt lets the model give up when an error can't be fixed. That doubled unanswerable detection (25% → 50%) but cost 14.3% false refusals.
+- **The 3B model almost never asks a clarifying question** (0–1 of the 4 ambiguous test questions). It picks an interpretation and states it under assumptions instead.
 - **Most remaining errors are joins and multi-step questions**: a wrong join path, an invented status value, or SQL put in the wrong JSON field.
 
 **How it's scored:**
@@ -154,19 +159,22 @@ Every table and column has a comment, and the comments go into the prompt.
 - **The rate limiter is in memory**, so it only works with a single API process.
 - **No API-model comparison yet** (see Results).
 - **Connected databases: Postgres only.** The app checks the login's privileges when you connect; if you grant it more later, only the read-only transaction, the validator and the 5 s timeout stand in the way. Use a dedicated read-only user.
-- **Not built yet:** CSV upload, teams, billing.
+- **Hidden columns are only left out of the prompt.** The validator works per table, so `SELECT *` or a column typed into Edit SQL can still read them. To make a column unreadable, don't grant it to the read-only user. Hidden tables are enforced.
+- **Not built yet:** CSV upload, teams, billing, MySQL.
 
 ## Repo layout
 
 ```
-backend/app/    main.py (routes) · auth.py · pipeline.py · llm.py · safety.py · runner.py · chart.py
-                evaluate.py · seed.py · cli.py · sql/demo_schema.sql
-backend/tests/  test_attacks · test_role · test_runner · test_pipeline · test_api · test_evaluate · test_setup
-frontend/src/   app/ (login, chat, schema, history) · components/ (answer card, chart, table, shell)
+backend/app/    main.py (routes) · auth.py · account.py · admin.py · connections.py · pipeline.py · llm.py
+                safety.py · runner.py · chart.py · email.py · evaluate.py · seed.py · cli.py · sql/demo_schema.sql
+backend/tests/  test_attacks · test_role · test_runner · test_pipeline · test_api · test_connections
+                test_account · test_ops · test_evaluate · test_setup
+frontend/src/   app/ (landing, login, chat, schema, history, databases, account, admin, privacy, terms)
+                components/ (answer card, chart, table, shell, database picker)
 frontend/e2e/   Playwright tests (fake LLM)
-eval/           questions.yaml · runs/*.json · RESULTS.md
-db/init/        roles and databases
-docs/           DEPLOY.md · DEMO_SCRIPT.md
+eval/           questions.yaml · descriptions.yaml · runs/*.json · RESULTS.md
+db/             init/ and sql/: roles and databases
+docs/           DEPLOY.md · OPERATIONS.md · LAUNCH.md · DEMO_SCRIPT.md
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the backend checks, the frontend checks and Playwright against a real Postgres with `LLM_PROVIDER=fake`, so it needs no API key.

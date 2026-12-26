@@ -32,7 +32,7 @@ function Verify() {
           {state} Sign in and ask for a new link on the Account page.
         </p>
       )}
-      <Link href="/" className="text-sm underline underline-offset-4">
+      <Link href="/chat" className="text-sm underline underline-offset-4">
         Go to the app
       </Link>
     </AuthCard>
