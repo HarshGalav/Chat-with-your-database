@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { api, askStream, type Conversation, type DbConnection, type Message, type Stage } from "@/lib/api";
+import { api, askStream, type Conversation, type DbConnection, type Message, type Stage, type Usage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const EXAMPLES = [
@@ -38,6 +38,14 @@ export default function ChatPage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const { connections, selected, select } = useConnections();
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const refreshUsage = useCallback(() => {
+    api
+      .usage()
+      .then(setUsage)
+      .catch(() => setUsage(null));
+  }, []);
+  useEffect(refreshUsage, [refreshUsage]);
   // A conversation stays on the database it started on; the picker applies to new conversations.
   const activeConnectionId = conversations?.find((c) => c.id === activeId)?.connection_id ?? selected?.id ?? null;
   const activeConnection = connections?.find((c) => c.id === activeConnectionId) ?? null;
@@ -109,6 +117,7 @@ export default function ChatPage() {
     } finally {
       setStages(null);
       refreshConversations();
+      refreshUsage();
     }
   }
 
@@ -185,7 +194,11 @@ export default function ChatPage() {
           </div>
         </div>
 
-        <Composer disabled={stages !== null} onSend={ask} />
+        <Composer
+          disabled={stages !== null}
+          onSend={ask}
+          left={usage?.daily_limit != null ? Math.max(0, usage.daily_limit - usage.questions_today) : null}
+        />
       </section>
     </div>
   );
@@ -306,7 +319,8 @@ function Progress({ done }: { done: Stage[] }) {
   );
 }
 
-function Composer({ disabled, onSend }: { disabled: boolean; onSend: (question: string) => void }) {
+function Composer(props: { disabled: boolean; onSend: (question: string) => void; left: number | null }) {
+  const { disabled, onSend, left } = props;
   const [text, setText] = useState("");
   const send = () => {
     const question = text.trim();
@@ -347,6 +361,7 @@ function Composer({ disabled, onSend }: { disabled: boolean; onSend: (question: 
       </div>
       <p className="text-muted-foreground mx-auto mt-1 max-w-3xl text-xs">
         Enter to send, Shift+Enter for a new line. Answers come from SQL you can inspect and edit.
+        {left !== null && ` ${left} ${left === 1 ? "question" : "questions"} left today.`}
       </p>
     </form>
   );

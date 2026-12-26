@@ -1,6 +1,7 @@
 "use client";
 
 import { Database, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -92,6 +93,14 @@ export default function LoginPage() {
               {mode === "login" ? "Sign in" : "Create account"}
             </Button>
           </form>
+          {mode === "login" && (
+            <Link
+              href="/forgot"
+              className="text-muted-foreground hover:text-foreground block text-center text-sm underline-offset-4 hover:underline"
+            >
+              Forgot your password?
+            </Link>
+          )}
           <button
             type="button"
             className="text-muted-foreground hover:text-foreground w-full text-center text-sm underline-offset-4 hover:underline"
@@ -112,6 +121,15 @@ export default function LoginPage() {
           </Button>
           <p className="text-muted-foreground text-center text-xs">
             The demo uses synthetic lending and store data. Demo accounts are deleted after 24 hours.
+          </p>
+          <p className="text-muted-foreground text-center text-xs">
+            <Link href="/privacy" className="underline underline-offset-2">
+              Privacy
+            </Link>{" "}
+            ·{" "}
+            <Link href="/terms" className="underline underline-offset-2">
+              Terms
+            </Link>
           </p>
         </CardContent>
       </Card>

@@ -45,6 +45,7 @@ Everything else holds on Neon: SELECT-only privileges, read-only transactions, t
 On dashboard.render.com, choose **New → Blueprint** and pick this repository. Render reads [`render.yaml`](../render.yaml) and asks for the secret values:
 - `DB_HOST` and the three role passwords, from `.env.deploy`.
 - `LLM_API_KEY`: the Groq key.
+- `RESEND_API_KEY` (optional): turns on email verification and password reset. Create a free key at resend.com. Without a verified sending domain, Resend only delivers to your own address, so set `EMAIL_FROM` to an address on a domain you verified there before inviting others.
 - `CONNECTION_ENCRYPTION_KEY`: encrypts the passwords of databases that users connect. Generate it once on your machine with `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` (run it in `backend/` with `uv run`). Keep a copy somewhere safe and never change it: stored connections can only be decrypted with the same key. Leave it empty to turn the feature off.
 - `ALLOWED_ORIGINS`: your Vercel URL, `https://<project>.vercel.app`. You choose the project name in step 5. If you don't know it yet, set it after step 5 and redeploy.
 
@@ -129,6 +130,9 @@ Run **one API process**. The rate limiter is in memory, so several processes wou
 | `CONNECTION_ENCRYPTION_KEY` | Fernet key for the credentials of user-connected databases; empty turns the feature off |
 | `ALLOW_PRIVATE_DB_HOSTS` | `true` only for local development: allows connecting to localhost and private networks, and without TLS. Never in production. |
 | `MAX_CONNECTIONS_PER_USER`, `CONNECTS_PER_MINUTE` | limits on connected databases (default 5) and connection attempts (default 5/min) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | email verification and password reset through Resend; without a key these are off |
+| `EMAIL_LOG` | `true` only for local development: prints email links in the API log instead of sending them |
+| `DAILY_QUESTIONS`, `GUEST_DAILY_QUESTIONS` | questions per user per UTC day (default 50 and 15); a user's own LLM key lifts it |
 
 Never commit `.env`. It is gitignored.
 

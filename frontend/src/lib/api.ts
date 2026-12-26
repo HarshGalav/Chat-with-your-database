@@ -1,7 +1,15 @@
 // Typed calls to the FastAPI backend. Next.js proxies /api/* to it (see next.config.ts),
 // so requests are same-origin and the httpOnly session cookie is sent automatically.
 
-export type User = { id: number; email: string; is_guest: boolean };
+export type User = {
+  id: number;
+  email: string;
+  is_guest: boolean;
+  email_verified: boolean;
+  email_enabled: boolean; // the server can send email (verification, password reset)
+  llm: { provider: string; model: string } | null; // the user's own LLM key, if set
+};
+export type Usage = { questions_today: number; daily_limit: number | null };
 export type Conversation = { id: number; title: string; created_at: string; connection_id: number };
 
 export type DbConnection = {
@@ -155,6 +163,16 @@ export const api = {
   register: (email: string, password: string) => post<User>("/auth/register", { email, password }),
   guest: () => post<User>("/auth/guest"),
   logout: () => post<void>("/auth/logout"),
+  verifyEmail: (token: string) => post<User>("/auth/verify", { token }),
+  resendVerification: () => post<void>("/auth/verify/resend"),
+  forgotPassword: (email: string) => post<void>("/auth/forgot", { email }),
+  resetPassword: (token: string, password: string) => post<void>("/auth/reset", { token, password }),
+  usage: () => request<Usage>("/auth/usage"),
+  deleteAccount: (password: string) =>
+    request<void>("/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+  setLlmKey: (provider: string, model: string, apiKey: string) =>
+    request<User>("/auth/llm-key", { method: "PUT", body: JSON.stringify({ provider, model, api_key: apiKey }) }),
+  deleteLlmKey: () => request<User>("/auth/llm-key", { method: "DELETE" }),
   conversations: () => request<Conversation[]>("/conversations"),
   createConversation: (connectionId?: number) =>
     post<Conversation>("/conversations", { connection_id: connectionId }),

@@ -1,6 +1,6 @@
 "use client";
 
-import { Database, LogOut } from "lucide-react";
+import { CircleUser, Database, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -75,11 +75,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           )}
           <ThemeToggle />
+          <Button asChild variant="ghost" size="icon" aria-label="Account">
+            <Link href="/account" aria-current={pathname === "/account" ? "page" : undefined}>
+              <CircleUser className="size-4" />
+            </Link>
+          </Button>
           <Button variant="ghost" size="icon" aria-label="Sign out" onClick={logout}>
             <LogOut className="size-4" />
           </Button>
         </div>
       </header>
+      {user && user.email_enabled && !user.is_guest && !user.email_verified && (
+        <p className="bg-muted border-b px-4 py-1.5 text-center text-sm">
+          Confirm your email: we sent a link to {user.email}.{" "}
+          <Link href="/account" className="underline underline-offset-2">
+            Resend it
+          </Link>
+        </p>
+      )}
       <main id="main" className="min-h-0 flex-1">
         {error ? (
           <p role="alert" className="text-destructive p-6">

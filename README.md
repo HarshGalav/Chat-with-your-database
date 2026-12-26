@@ -120,6 +120,9 @@ The model's output is treated like input from an anonymous user. No single layer
 - Each "Try the demo" visitor gets their own guest account, which is deleted after 24 hours.
 - Rate limits are per user and stricter for guests.
 - Other users' conversations, messages and history return 404. [test_api.py](backend/tests/test_api.py) checks this.
+- Email verification and password reset links are random, single-use, stored only as hashes, and expire (24 hours and 1 hour). A reset signs you out everywhere. "Forgot password" answers the same whether or not the account exists. Connecting a database needs a confirmed email when email is set up.
+- A daily question quota (50 per user, 15 per guest) is counted in its own table, so deleting conversations doesn't reset it. Your own LLM key lifts it. Keys are encrypted like database passwords and only work with a fixed list of providers, so the server never calls an address a user chose.
+- **Your data:** the Account page downloads everything stored about you as JSON, and deletes the account with everything in it. [Privacy](frontend/src/app/privacy/page.tsx) lists exactly what goes to the language model. [test_account.py](backend/tests/test_account.py) covers each point.
 
 ## Data
 
