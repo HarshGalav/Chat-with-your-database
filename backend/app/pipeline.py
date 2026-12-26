@@ -338,8 +338,13 @@ def ask(
         try:
             reply = llm.chat(messages, json_schema=ANSWER_SCHEMA)
         except httpx.HTTPError as e:
-            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429:
+            status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
+            if status == 429:
                 result.error = "The language model's rate limit was reached (free tier). Try again in a minute."
+            elif status in (401, 403):
+                result.error = "The language model provider refused the API key."
+            elif status in (400, 404):
+                result.error = "The language model provider refused the request: check the model name."
             else:
                 result.error = f"The language model is unavailable: {type(e).__name__}"
             break

@@ -1,6 +1,6 @@
 """Tables in app_db. Alembic migrations are generated from these models."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import JSON, ForeignKey, String, Text, create_engine, func
@@ -22,7 +22,31 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str | None] = mapped_column(Text)  # NULL for guest accounts
     is_guest: Mapped[bool] = mapped_column(default=False)
+    email_verified_at: Mapped[datetime | None]
+    # The user's own LLM provider, model and API key, Fernet-encrypted like connection credentials.
+    llm_key_encrypted: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class EmailToken(Base):
+    """A single-use link sent by email (verify the address, reset the password). Only its SHA-256 hash is stored."""
+
+    __tablename__ = "email_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(16))  # "verify" or "reset"
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+
+
+class DailyUsage(Base):
+    """Questions asked per user per day, for the daily quota. Kept apart from conversations, so deleting
+    a conversation does not give questions back."""
+
+    __tablename__ = "daily_usage"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    questions: Mapped[int] = mapped_column(default=0)
 
 
 class Session(Base):

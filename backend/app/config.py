@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     max_connections_per_user: int = 5
     connects_per_minute: int = 5  # connection tests per user; also stops the API being used as a port scanner
 
+    # Email (verification and password reset) through Resend. Without a key, email_log=true writes the
+    # message to the log instead (local development only); otherwise email features are off.
+    resend_api_key: str = ""
+    email_from: str = "Chat with your database <onboarding@resend.dev>"
+    email_log: bool = False
+
+    daily_questions: int = 50  # per signed-up user per UTC day; a user's own LLM key lifts it
+    guest_daily_questions: int = 15
+
     cookie_secure: bool = False  # set true when served over HTTPS
     allowed_origins: str = "http://localhost:3000"  # comma-separated; checked on state-changing requests
     auth_per_minute: int = 10  # login/register attempts per IP and email

@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
+from app import account
+from app.account import llm_for, send_verification, use_question, user_json
 from app.auth import (
     current_user,
     end_session,
@@ -45,6 +47,7 @@ from app.connections import (
     sample_source,
 )
 from app.connections import Credentials as DbCredentials
+from app.email import email_enabled
 from app.llm import LLMClient, get_client
 from app.models import Connection, Conversation, Feedback, Message, QueryRun, SessionLocal, User
 from app.pipeline import AskResult, Turn, ask, pick_examples
@@ -52,6 +55,7 @@ from app.runner import QueryFailed, QueryRejected, run_query
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Chat with your database")
+app.include_router(account.router)
 
 Db = Annotated[DbSession, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -98,10 +102,6 @@ class Credentials(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
-def user_json(user: User) -> dict[str, Any]:
-    return {"id": user.id, "email": user.email, "is_guest": user.is_guest}
-
-
 def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
@@ -118,6 +118,7 @@ def register(body: Credentials, request: Request, response: Response, db: Db) ->
     db.add(user)
     db.flush()
     start_session(db, user, response)
+    send_verification(db, user)
     return user_json(user)
 
 
@@ -235,6 +236,8 @@ class NewConnection(ConnectionIn):
 def check_can_connect(user: User) -> None:
     if user.is_guest:
         raise HTTPException(403, "Create a free account to connect your own database.")
+    if email_enabled() and user.email_verified_at is None:
+        raise HTTPException(403, "Confirm your email address first: we sent you a link.")
     limiter.check(f"connect:{user.id}", settings.connects_per_minute)
 
 
@@ -520,6 +523,8 @@ def ask_question(conversation_id: int, body: Question, user: CurrentUser, db: Db
     conversation = own_conversation(db, conversation_id, user)
     limiter.check(f"ask:{user.id}", settings.guest_asks_per_minute if user.is_guest else settings.asks_per_minute)
     connection = visible_connection(db, conversation.connection_id, user)
+    use_question(db, user)
+    llm = llm_for(user, llm)
     source = source_for(connection)
     history = history_turns(db, conversation.id)
     examples = pick_examples(body.question, verified_examples(db, connection, user))

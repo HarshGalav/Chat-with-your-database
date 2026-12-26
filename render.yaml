@@ -34,5 +34,7 @@ services:
         value: "true"
       - key: CONNECTION_ENCRYPTION_KEY # encrypts users' database passwords; generate once, never change
         sync: false
+      - key: RESEND_API_KEY # optional: email verification and password reset
+        sync: false
       - key: ALLOWED_ORIGINS # your Vercel URL, e.g. https://chat-with-db.vercel.app
         sync: false

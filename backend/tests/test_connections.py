@@ -33,6 +33,8 @@ from tests.test_api import ask, new_client
 def strict(monkeypatch: pytest.MonkeyPatch) -> None:
     """Production settings, whatever the local .env says: private hosts refused, fresh rate limits."""
     monkeypatch.setattr(settings, "allow_private_db_hosts", False)
+    monkeypatch.setattr(settings, "email_log", False)  # no email: connecting needs no verified address
+    monkeypatch.setattr(settings, "resend_api_key", "")
     limiter.buckets.clear()
 
 
