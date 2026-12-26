@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app import evaluate
+from app.connections import allowed_tables, load_catalog, sample_source
 from app.evaluate import load_questions, results_match
 from app.runner import run_query
 from app.safety import validate_sql
@@ -55,8 +56,9 @@ def test_question_file_is_well_formed() -> None:
     "question", [q for q in load_questions("all") if q["expect"] == "answer"], ids=lambda q: q["id"]
 )
 def test_gold_sql_passes_validation_and_returns_a_small_result(question: dict[str, str]) -> None:
-    assert validate_sql(question["gold_sql"]).ok
-    result = run_query(question["gold_sql"])
+    source = sample_source()
+    assert validate_sql(question["gold_sql"], allowed_tables(load_catalog(source))).ok
+    result = run_query(question["gold_sql"], source)
     assert 1 <= result.row_count <= 20
 
 

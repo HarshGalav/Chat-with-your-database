@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from app.connections import sample_source
 from app.llm import get_client
 from app.pipeline import Options, ask
 from app.runner import run_query
@@ -98,11 +99,11 @@ def evaluate(split: str, config: str, provider: str | None, limit: int | None) -
     llm = get_client(provider)
     questions = load_questions(split)[:limit]
     started, commit = datetime.now(UTC), git_commit()
-    records = []
+    records, source = [], sample_source()
     for n, q in enumerate(questions, 1):
-        gold = run_query(q["gold_sql"]).rows if q["expect"] == "answer" else None
+        gold = run_query(q["gold_sql"], source).rows if q["expect"] == "answer" else None
         t0 = time.perf_counter()
-        result = ask(q["question"], llm, options=options)
+        result = ask(q["question"], llm, options=options, source=source)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         record: dict[str, Any] = {
             "id": q["id"],

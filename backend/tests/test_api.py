@@ -7,11 +7,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.auth import limiter
 from app.config import settings
 from app.llm import FakeClient
 from app.main import app, get_llm
+from app.models import Connection, SessionLocal
 
 app.dependency_overrides[get_llm] = lambda: FakeClient()
 
@@ -209,3 +211,38 @@ def test_users_cannot_rate_or_reference_each_others_messages(alice: TestClient, 
     assert bob.post("/query/run", json=edited).status_code == 404
     saved = alice.get(f"/conversations/{conversation['id']}").json()
     assert saved["messages"][1]["rating"] is None
+
+
+# ----------------------------- connections -----------------------------
+
+
+def user_connection(client: TestClient) -> int:
+    """A connection row owned by this client's user (Phase 9 adds the API that creates these)."""
+    user_id = client.get("/auth/me").json()["id"]
+    with SessionLocal() as db:
+        connection = Connection(user_id=user_id, kind="postgres", name="mine", schemas=["public"], notes="")
+        db.add(connection)
+        db.commit()
+        return connection.id
+
+
+def test_new_conversations_use_the_sample_database_by_default(alice: TestClient) -> None:
+    conversation = alice.post("/conversations", json={}).json()
+    with SessionLocal() as db:
+        sample_id = db.scalar(select(Connection.id).where(Connection.kind == "sample"))
+    assert conversation["connection_id"] == sample_id
+    assert alice.get("/schema", params={"connection_id": sample_id}).status_code == 200
+
+
+def test_users_cannot_use_each_others_connections(alice: TestClient, bob: TestClient) -> None:
+    connection_id = user_connection(alice)
+    assert bob.post("/conversations", json={"connection_id": connection_id}).status_code == 404
+    assert bob.get("/schema", params={"connection_id": connection_id}).status_code == 404
+    assert bob.post("/query/run", json={"sql": "SELECT 1", "connection_id": connection_id}).status_code == 404
+    # The owner can see it; querying a user database arrives in Phase 9.
+    assert alice.post("/conversations", json={"connection_id": connection_id}).status_code == 201
+    assert alice.get("/schema", params={"connection_id": connection_id}).status_code == 501
+
+
+def test_unknown_connection_is_not_found(alice: TestClient) -> None:
+    assert alice.post("/conversations", json={"connection_id": 999_999_999}).status_code == 404

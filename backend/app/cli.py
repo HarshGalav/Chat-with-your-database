@@ -3,12 +3,13 @@
 import argparse
 import json
 
+from app.connections import sample_source
 from app.llm import get_client
 from app.pipeline import Options, ask
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="ask", description="Ask a question about the demo database.")
+    parser = argparse.ArgumentParser(prog="ask", description="Ask a question about the sample database.")
     parser.add_argument("question")
     parser.add_argument("--provider", help="ollama, api or fake (default: LLM_PROVIDER)")
     parser.add_argument("--no-summary", action="store_true", help="skip the summary step")
@@ -20,6 +21,7 @@ def main() -> None:
         get_client(args.provider),
         options=Options(summary=not args.no_summary),
         on_stage=lambda stage: print(f"... {stage.replace('_', ' ')}", flush=True),
+        source=sample_source(),
     )
     if args.json:
         print(json.dumps(result.to_dict(), indent=2, default=str))

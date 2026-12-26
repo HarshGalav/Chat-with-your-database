@@ -35,10 +35,27 @@ class Session(Base):
     expires_at: Mapped[datetime]
 
 
+class Connection(Base):
+    """A database users ask questions about: the built-in sample database, or one a user connected."""
+
+    __tablename__ = "connections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)  # NULL: sample
+    kind: Mapped[str] = mapped_column(String(16))  # "sample" or "postgres"
+    name: Mapped[str] = mapped_column(String(100))
+    dsn_encrypted: Mapped[str | None] = mapped_column(Text)  # NULL for the sample database: its DSN is in settings
+    schemas: Mapped[list[str]] = mapped_column(JSON)
+    notes: Mapped[str] = mapped_column(Text, default="")  # business context for the prompts
+    catalog: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # snapshot of tables and columns
+    refreshed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -60,6 +77,7 @@ class QueryRun(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id", ondelete="SET NULL"))
+    connection_id: Mapped[int | None] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
     source: Mapped[str] = mapped_column(String(16))  # "llm" or "user"
     question: Mapped[str | None] = mapped_column(Text)
     sql: Mapped[str] = mapped_column(Text)

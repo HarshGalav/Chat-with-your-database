@@ -1,9 +1,9 @@
-"""Run SQL against demo_db safely. The only way application code queries demo_db.
+"""Run SQL against a source database safely. The only way application code queries one.
 
 Layers, each of which holds on its own:
-1. validate_sql: one SELECT over allowlisted tables and functions, with a LIMIT
+1. validate_sql: one SELECT over the source's own tables and allowlisted functions, with a LIMIT
 2. a READ ONLY transaction with a statement timeout, always rolled back
-3. the demo_reader role: SELECT-only grants, read-only and timeout defaults
+3. the database role: SELECT-only grants (demo_reader for the sample database)
 Results are capped by row count, by cell length and by total size.
 """
 
@@ -19,7 +19,7 @@ from typing import Any
 import psycopg
 from psycopg import errors
 
-from app.config import settings
+from app.connections import Source, allowed_tables, load_catalog
 from app.safety import MAX_ROWS, validate_sql
 
 log = logging.getLogger("app.query")
@@ -83,15 +83,15 @@ def column_kind(type_name: str) -> str:
     return "text"
 
 
-def run_query(sql: str, timeout_ms: int = TIMEOUT_MS, max_bytes: int = MAX_BYTES) -> RunResult:
-    validation = validate_sql(sql)
+def run_query(sql: str, source: Source, timeout_ms: int = TIMEOUT_MS, max_bytes: int = MAX_BYTES) -> RunResult:
+    validation = validate_sql(sql, allowed_tables(load_catalog(source)))
     log.info("validation ok=%s reason=%s sql=%r", validation.ok, validation.reason, sql[:2000])
     if not validation.ok or validation.sql is None:
         raise QueryRejected(validation.reason)
 
     started = time.perf_counter()
     try:
-        with psycopg.connect(settings.demo_reader_dsn, connect_timeout=5) as conn:
+        with psycopg.connect(source.dsn, connect_timeout=5) as conn:
             conn.read_only = True  # psycopg opens the transaction with BEGIN READ ONLY
             with conn.cursor() as cur:
                 cur.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")

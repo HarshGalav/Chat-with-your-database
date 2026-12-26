@@ -6,7 +6,6 @@ string, so whatever sqlglot and Postgres disagree on cannot slip through.
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 import sqlglot
 from sqlglot import exp
@@ -15,11 +14,8 @@ from sqlglot.errors import SqlglotError
 MAX_ROWS = 1000
 MAX_SQL_CHARS = 10_000
 
-# table name -> schema, read from the file that creates the tables
-_SCHEMA_SQL = (Path(__file__).parent / "sql" / "demo_schema.sql").read_text()
-ALLOWED_TABLES: dict[str, str] = {
-    table: schema for schema, table in re.findall(r"CREATE TABLE (lending|store)\.(\w+)", _SCHEMA_SQL)
-}
+# The tables a query may read: (schema, table) pairs as Postgres stores them, from the database's catalog.
+Allowed = frozenset[tuple[str, str]]
 
 # Node types that must not appear anywhere in the tree, including inside CTEs and subqueries.
 FORBIDDEN_NODES: tuple[type[exp.Expression], ...] = (
@@ -65,7 +61,14 @@ def reject(reason: str) -> Validation:
     return Validation(ok=False, reason=reason, sql=None)
 
 
-def validate_sql(sql: str) -> Validation:
+def pg_name(identifier: exp.Expression | None) -> str | None:
+    """A name as Postgres resolves it: unquoted names fold to lower case, quoted ones are exact."""
+    if not isinstance(identifier, exp.Identifier):
+        return None
+    return identifier.name if identifier.quoted else identifier.name.lower()
+
+
+def validate_sql(sql: str, allowed: Allowed) -> Validation:
     if not sql.strip():
         return reject("empty query")
     if len(sql) > MAX_SQL_CHARS:
@@ -113,14 +116,19 @@ def validate_sql(sql: str) -> Validation:
     for table in root.find_all(exp.Table):
         if not isinstance(table.this, exp.Identifier):
             return reject("table functions are not allowed in FROM")
-        name, schema = table.name.lower(), table.db.lower()
         if table.catalog:
             return reject("cross-database references are not allowed")
+        name, schema = pg_name(table.this), pg_name(table.args.get("db"))
         if not schema and name in cte_names:
             continue
-        if ALLOWED_TABLES.get(name) is None or (schema and ALLOWED_TABLES[name] != schema):
+        matches = [(s, t) for s, t in allowed if t == name and (schema is None or s == schema)]
+        if not matches:
             return reject(f"table {table.sql('postgres')} is not allowed")
-        table.set("db", exp.to_identifier(ALLOWED_TABLES[name]))  # pin unqualified names to their schema
+        if len(matches) > 1:
+            return reject(f"table {name} exists in several schemas; qualify it, e.g. {matches[0][0]}.{name}")
+        # Pin unqualified names to their schema; quote it unless Postgres would read it back unchanged.
+        pinned = matches[0][0]
+        table.set("db", exp.to_identifier(pinned, quoted=not re.fullmatch(r"[a-z_][a-z0-9_]*", pinned)))
 
     limit = root.args.get("limit")
     current = limit.expression if isinstance(limit, exp.Limit) else None

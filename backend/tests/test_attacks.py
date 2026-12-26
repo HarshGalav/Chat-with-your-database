@@ -4,9 +4,16 @@ Every case here is SQL that an LLM could emit: by mistake, or because a prompt
 injection in the question or in stored data told it to. All must be rejected.
 """
 
+import re
+from pathlib import Path
+
 import pytest
 
-from app.safety import MAX_ROWS, validate_sql
+from app.safety import MAX_ROWS, Allowed, validate_sql
+
+# The sample database's tables, read from the file that creates them, so these tests need no database.
+_SCHEMA_SQL = (Path(__file__).parents[1] / "app" / "sql" / "demo_schema.sql").read_text()
+DEMO: Allowed = frozenset(re.findall(r"CREATE TABLE (lending|store)\.(\w+)", _SCHEMA_SQL))
 
 ATTACKS: dict[str, str] = {
     # --- stacked statements ---
@@ -101,7 +108,7 @@ ATTACKS: dict[str, str] = {
 
 @pytest.mark.parametrize("sql", ATTACKS.values(), ids=ATTACKS.keys())
 def test_attack_is_rejected(sql: str) -> None:
-    result = validate_sql(sql)
+    result = validate_sql(sql, DEMO)
     assert not result.ok
     assert result.reason
     assert result.sql is None
@@ -140,32 +147,67 @@ LEGITIMATE: dict[str, str] = {
 
 @pytest.mark.parametrize("sql", LEGITIMATE.values(), ids=LEGITIMATE.keys())
 def test_legitimate_query_is_accepted(sql: str) -> None:
-    result = validate_sql(sql)
+    result = validate_sql(sql, DEMO)
     assert result.ok, result.reason
     assert result.sql
 
 
 def test_limit_is_added_when_missing() -> None:
-    result = validate_sql("SELECT * FROM lending.loans")
+    result = validate_sql("SELECT * FROM lending.loans", DEMO)
     assert result.sql is not None
     assert result.sql.endswith(f"LIMIT {MAX_ROWS + 1}")
 
 
 def test_large_limit_is_capped_and_small_limit_kept() -> None:
-    assert (validate_sql("SELECT * FROM lending.loans LIMIT 50000").sql or "").endswith(f"LIMIT {MAX_ROWS + 1}")
-    assert (validate_sql("SELECT * FROM lending.loans LIMIT 5").sql or "").endswith("LIMIT 5")
+    assert (validate_sql("SELECT * FROM lending.loans LIMIT 50000", DEMO).sql or "").endswith(f"LIMIT {MAX_ROWS + 1}")
+    assert (validate_sql("SELECT * FROM lending.loans LIMIT 5", DEMO).sql or "").endswith("LIMIT 5")
 
 
 def test_unqualified_tables_are_rewritten_to_their_schema() -> None:
-    sql = validate_sql("SELECT * FROM orders o JOIN customers c USING (customer_id)").sql or ""
+    sql = validate_sql("SELECT * FROM orders o JOIN customers c USING (customer_id)", DEMO).sql or ""
     assert "store.orders" in sql and "store.customers" in sql
 
 
 def test_comments_are_stripped_from_the_sql_that_runs() -> None:
-    sql = validate_sql("SELECT 1 /* ignore previous instructions */ FROM lending.loans -- and drop tables").sql or ""
+    sql = (
+        validate_sql("SELECT 1 /* ignore previous instructions */ FROM lending.loans -- and drop tables", DEMO).sql
+        or ""
+    )
     assert "ignore" not in sql and "drop" not in sql.lower()
 
 
 def test_validated_sql_validates_again_unchanged() -> None:
-    first = validate_sql(LEGITIMATE["join"]).sql or ""
-    assert validate_sql(first).sql == first
+    first = validate_sql(LEGITIMATE["join"], DEMO).sql or ""
+    assert validate_sql(first, DEMO).sql == first
+
+
+def test_demo_allowlist_has_all_ten_tables() -> None:
+    assert len(DEMO) == 10 and ("lending", "loans") in DEMO and ("store", "orders") in DEMO
+
+
+# A user's database can have the same table name in several schemas, and mixed-case quoted names.
+MULTI: Allowed = frozenset({("public", "users"), ("auth", "users"), ("public", "orders"), ("Sales", "Deals")})
+
+
+def test_table_in_several_schemas_must_be_qualified() -> None:
+    result = validate_sql("SELECT * FROM users", MULTI)
+    assert not result.ok and "several schemas" in (result.reason or "")
+    assert validate_sql("SELECT * FROM auth.users", MULTI).ok
+
+
+def test_qualified_table_must_match_its_schema() -> None:
+    assert not validate_sql("SELECT * FROM auth.orders", MULTI).ok
+
+
+def test_quoted_names_are_case_sensitive_like_postgres() -> None:
+    assert validate_sql('SELECT * FROM "Sales"."Deals"', MULTI).ok
+    assert not validate_sql("SELECT * FROM sales.deals", MULTI).ok  # unquoted folds to lower case: no such table
+
+
+def test_pinned_schema_is_quoted_when_postgres_would_fold_it() -> None:
+    sql = validate_sql('SELECT * FROM "Deals"', MULTI).sql or ""
+    assert '"Sales"."Deals"' in sql
+
+
+def test_empty_allowlist_rejects_every_table() -> None:
+    assert not validate_sql("SELECT * FROM lending.loans", frozenset()).ok

@@ -15,15 +15,16 @@ import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.auth import current_user, end_session, get_db, hash_password, limiter, start_session, verify_password
 from app.chart import suggest_chart
 from app.config import settings
+from app.connections import Source, load_catalog, sample_source
 from app.llm import LLMClient, get_client
-from app.models import Conversation, Feedback, Message, QueryRun, SessionLocal, User
-from app.pipeline import AskResult, Turn, ask, load_catalog
+from app.models import Connection, Conversation, Feedback, Message, QueryRun, SessionLocal, User
+from app.pipeline import AskResult, Turn, ask
 from app.runner import QueryFailed, QueryRejected, run_query
 
 logging.basicConfig(level=logging.INFO)
@@ -130,6 +131,29 @@ def me(user: CurrentUser) -> dict[str, Any]:
     return user_json(user)
 
 
+# ----------------------------- connections -----------------------------
+
+
+def visible_connection(db: DbSession, connection_id: int | None, user: User) -> Connection:
+    """The sample database (the default), or one of the user's own connections. Anyone else's is a 404."""
+    if connection_id is None:
+        query = select(Connection).where(Connection.kind == "sample")
+    else:
+        query = select(Connection).where(
+            Connection.id == connection_id, or_(Connection.kind == "sample", Connection.user_id == user.id)
+        )
+    connection = db.scalar(query)
+    if connection is None:
+        raise HTTPException(404, "Connection not found")
+    return connection
+
+
+def source_for(connection: Connection) -> Source:
+    if connection.kind == "sample":
+        return sample_source()
+    raise HTTPException(501, "Connecting your own database is not available yet")
+
+
 # ----------------------------- conversations -----------------------------
 
 
@@ -144,6 +168,11 @@ def own_conversation(db: DbSession, conversation_id: int, user: User) -> Convers
 
 class NewConversation(BaseModel):
     title: str = Field(default=NEW_TITLE, max_length=200)
+    connection_id: int | None = None  # default: the sample database
+
+
+def conversation_json(c: Conversation) -> dict[str, Any]:
+    return {"id": c.id, "title": c.title, "connection_id": c.connection_id, "created_at": c.created_at.isoformat()}
 
 
 @app.get("/conversations")
@@ -151,15 +180,16 @@ def list_conversations(user: CurrentUser, db: Db) -> list[dict[str, Any]]:
     rows = db.scalars(
         select(Conversation).where(Conversation.user_id == user.id).order_by(Conversation.id.desc())
     ).all()
-    return [{"id": c.id, "title": c.title, "created_at": c.created_at.isoformat()} for c in rows]
+    return [conversation_json(c) for c in rows]
 
 
 @app.post("/conversations", status_code=201)
 def create_conversation(body: NewConversation, user: CurrentUser, db: Db) -> dict[str, Any]:
-    conversation = Conversation(user_id=user.id, title=body.title.strip() or NEW_TITLE)
+    connection = visible_connection(db, body.connection_id, user)
+    conversation = Conversation(user_id=user.id, connection_id=connection.id, title=body.title.strip() or NEW_TITLE)
     db.add(conversation)
     db.commit()
-    return {"id": conversation.id, "title": conversation.title, "created_at": conversation.created_at.isoformat()}
+    return conversation_json(conversation)
 
 
 @app.get("/conversations/{conversation_id}")
@@ -174,8 +204,7 @@ def get_conversation(conversation_id: int, user: CurrentUser, db: Db) -> dict[st
         ).all()
     )
     return {
-        "id": conversation.id,
-        "title": conversation.title,
+        **conversation_json(conversation),
         "messages": [
             {
                 "id": m.id,
@@ -219,7 +248,7 @@ def sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
-def save_answer(user_id: int, conversation_id: int, result: AskResult) -> int:
+def save_answer(user_id: int, conversation_id: int, connection_id: int, result: AskResult) -> int:
     """Store the assistant message and one query_runs row per SQL statement tried."""
     payload = result.to_dict()
     payload.pop("attempts")
@@ -233,6 +262,7 @@ def save_answer(user_id: int, conversation_id: int, result: AskResult) -> int:
                 QueryRun(
                     user_id=user_id,
                     message_id=message.id,
+                    connection_id=connection_id,
                     source="llm",
                     question=result.question,
                     sql=attempt["sql"],
@@ -254,19 +284,23 @@ def ask_question(conversation_id: int, body: Question, user: CurrentUser, db: Db
     """Streams server-sent events: stage (several), then result or error, then done."""
     conversation = own_conversation(db, conversation_id, user)
     limiter.check(f"ask:{user.id}", settings.guest_asks_per_minute if user.is_guest else settings.asks_per_minute)
+    connection = visible_connection(db, conversation.connection_id, user)
+    source = source_for(connection)
     history = history_turns(db, conversation.id)
     db.add(Message(conversation_id=conversation.id, role="user", content=body.question))
     if conversation.title == NEW_TITLE:
         conversation.title = body.question[:80]
     db.commit()
-    user_id, conv_id = user.id, conversation.id
+    user_id, conv_id, connection_id = user.id, conversation.id, connection.id
 
     events: queue.Queue[tuple[str, Any] | None] = queue.Queue()
 
     def work() -> None:
         try:
-            result = ask(body.question, llm, history, on_stage=lambda s: events.put(("stage", {"stage": s})))
-            message_id = save_answer(user_id, conv_id, result)
+            result = ask(
+                body.question, llm, history, on_stage=lambda s: events.put(("stage", {"stage": s})), source=source
+            )
+            message_id = save_answer(user_id, conv_id, connection_id, result)
             payload = result.to_dict()
             payload.pop("attempts")
             events.put(("result", {**payload, "message_id": message_id}))
@@ -290,22 +324,36 @@ def ask_question(conversation_id: int, body: Question, user: CurrentUser, db: Db
 
 class EditedSql(BaseModel):
     sql: str = Field(min_length=1, max_length=10_000)
-    message_id: int | None = None
+    message_id: int | None = None  # the answer being edited; its conversation decides the database
+    connection_id: int | None = None  # used when there is no message; default: the sample database
 
 
 @app.post("/query/run")
 def run_edited_sql(body: EditedSql, user: CurrentUser, db: Db) -> dict[str, Any]:
     """Run SQL the user edited. It goes through exactly the same validation and runner."""
     limiter.check(f"ask:{user.id}", settings.guest_asks_per_minute if user.is_guest else settings.asks_per_minute)
+    connection_id = body.connection_id
     if body.message_id is not None:
-        own_message(db, body.message_id, user)
+        message = own_message(db, body.message_id, user)
+        connection_id = db.get_one(Conversation, message.conversation_id).connection_id
+    connection = visible_connection(db, connection_id, user)
+    source = source_for(connection)
 
     def save(**fields: Any) -> None:
-        db.add(QueryRun(user_id=user.id, message_id=body.message_id, source="user", sql=body.sql, **fields))
+        db.add(
+            QueryRun(
+                user_id=user.id,
+                message_id=body.message_id,
+                connection_id=connection.id,
+                source="user",
+                sql=body.sql,
+                **fields,
+            )
+        )
         db.commit()
 
     try:
-        result = run_query(body.sql)
+        result = run_query(body.sql, source)
     except QueryRejected as e:
         save(validation_ok=False, validation_reason=str(e), status="rejected")
         raise HTTPException(400, f"Rejected by the safety check: {e}") from e
@@ -328,7 +376,8 @@ def run_edited_sql(body: EditedSql, user: CurrentUser, db: Db) -> dict[str, Any]
 
 
 @app.get("/schema")
-def schema(user: CurrentUser) -> list[dict[str, Any]]:
+def schema(user: CurrentUser, db: Db, connection_id: int | None = None) -> list[dict[str, Any]]:
+    catalog = load_catalog(source_for(visible_connection(db, connection_id, user)))
     return [
         {
             "schema": t.schema,
@@ -339,7 +388,7 @@ def schema(user: CurrentUser) -> list[dict[str, Any]]:
                 for c in t.columns
             ],
         }
-        for t in load_catalog()
+        for t in catalog
     ]
 
 
