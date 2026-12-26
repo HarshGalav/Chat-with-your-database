@@ -13,14 +13,14 @@ import statistics
 import subprocess
 import time
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from app.connections import sample_source
+from app.connections import Source, read_catalog, sample_source
 from app.llm import get_client
 from app.pipeline import Options, ask
 from app.runner import run_query
@@ -35,7 +35,27 @@ CONFIGS = {
     "b": ("+ comments", Options(comments=True, samples=False, retries=0, summary=False)),
     "c": ("+ sample values", Options(comments=True, samples=True, retries=0, summary=False)),
     "d": ("+ error retry", Options(comments=True, samples=True, retries=2, summary=False)),
+    # Phase 10: most real databases have no comments. e removes them; f adds the short descriptions an
+    # owner might write on the Schema page (eval/descriptions.yaml), applied the way the app applies them.
+    "e": ("d without database comments", Options(comments=True, samples=True, retries=2, summary=False)),
+    "f": ("e + owner's descriptions", Options(comments=True, samples=True, retries=2, summary=False)),
 }
+DESCRIPTIONS = EVAL_DIR / "descriptions.yaml"
+
+
+def eval_source(config: str) -> Source:
+    """The sample database, with its comments replaced for configs e and f."""
+    source = sample_source()
+    if config not in ("e", "f"):
+        return source
+    written: dict[str, str] = yaml.safe_load(DESCRIPTIONS.read_text()) if config == "f" else {}
+    keys = [
+        key
+        for t in read_catalog(source.key, source.dsn, source.schemas)
+        for key in [t.full_name, *(f"{t.full_name}.{c.name}" for c in t.columns)]
+    ]
+    # An empty description replaces the database's comment with nothing.
+    return replace(source, descriptions=tuple((k, written.get(k, "")) for k in keys))
 
 
 # ----------------------------- comparing results -----------------------------
@@ -99,7 +119,7 @@ def evaluate(split: str, config: str, provider: str | None, limit: int | None) -
     llm = get_client(provider)
     questions = load_questions(split)[:limit]
     started, commit = datetime.now(UTC), git_commit()
-    records, source = [], sample_source()
+    records, source = [], eval_source(config)
     for n, q in enumerate(questions, 1):
         gold = run_query(q["gold_sql"], source).rows if q["expect"] == "answer" else None
         t0 = time.perf_counter()

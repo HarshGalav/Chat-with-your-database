@@ -1,0 +1,31 @@
+# Descriptions an owner might write on the Schema page in about 15 minutes, for the phase 10 eval
+# (config f). Written briefly and in plain words, not copied from the database's own comments.
+# Keys are "schema.table" or "schema.table.column". Everything not listed here has no description.
+lending.borrowers: People who took a loan from us
+lending.borrowers.monthly_income_inr: Monthly income in rupees
+lending.borrowers.home_branch_id: Branch the borrower belongs to
+lending.borrowers.created_at: When the borrower was onboarded
+lending.branches: Our branch offices
+lending.collateral: Assets pledged against a loan
+lending.collateral.appraised_value_inr: Value of the asset in rupees
+lending.loans: One row per loan
+lending.loans.principal_inr: Amount lent, in rupees
+lending.loans.emi_inr: Monthly instalment in rupees
+lending.loans.disbursed_on: Date the money was paid out to the borrower
+lending.loans.status: active = still being repaid, closed = fully repaid, defaulted and written_off = bad loans
+lending.loans.days_past_due: How many days the oldest unpaid instalment is overdue; 0 if up to date
+lending.loans.outstanding_principal_inr: Principal still owed, in rupees
+lending.loans.closed_on: Date the loan was fully repaid (empty while active)
+lending.repayments: The instalment schedule and payments, one row per instalment
+lending.repayments.paid_on: Date it was paid; empty if not paid yet
+lending.repayments.late_fee_inr: Penalty charged for paying late, in rupees
+store.customers: Online store customers
+store.customers.is_prime: Has a paid membership
+store.orders: One row per order
+store.orders.status: cancelled and returned orders don't count as revenue
+store.orders.total_inr: What the customer paid for the order, including shipping
+store.order_items: Products in each order
+store.order_items.line_total_inr: quantity x unit price minus discount
+store.products: Product catalogue
+store.products.cost_inr: What the product costs us
+store.refunds: Money given back to customers

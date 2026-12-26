@@ -14,7 +14,7 @@ from typing import Annotated, Any
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
@@ -41,12 +41,13 @@ from app.connections import (
     encrypt_credentials,
     inspect_database,
     load_catalog,
+    read_catalog,
     sample_source,
 )
 from app.connections import Credentials as DbCredentials
 from app.llm import LLMClient, get_client
 from app.models import Connection, Conversation, Feedback, Message, QueryRun, SessionLocal, User
-from app.pipeline import AskResult, Turn, ask
+from app.pipeline import AskResult, Turn, ask, pick_examples
 from app.runner import QueryFailed, QueryRejected, run_query
 
 logging.basicConfig(level=logging.INFO)
@@ -183,6 +184,10 @@ def source_for(connection: Connection) -> Source:
         dsn=dsn,
         schemas=tuple(connection.schemas),
         notes=connection.notes,
+        descriptions=tuple(sorted(connection.descriptions.items())),
+        hidden=frozenset(connection.hidden),
+        samples=connection.send_samples,
+        summarize=connection.summarize,
     )
 
 
@@ -201,6 +206,8 @@ def connection_json(c: Connection) -> dict[str, Any]:
         "name": c.name,
         "schemas": c.schemas,
         "notes": c.notes,
+        "send_samples": c.send_samples,
+        "summarize": c.summarize,
         **details,
         "created_at": c.created_at.isoformat(),
         "refreshed_at": c.refreshed_at.isoformat() if c.refreshed_at else None,
@@ -311,6 +318,18 @@ def create_connection(body: NewConnection, user: CurrentUser, db: Db) -> dict[st
 class ConnectionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     notes: str | None = Field(default=None, max_length=4000)
+    send_samples: bool | None = None
+    summarize: bool | None = None
+    # Merged into the stored descriptions; an empty text removes one. Keys: "schema.table[.column]".
+    descriptions: dict[str, str] | None = Field(default=None, max_length=200)
+    hidden: list[str] | None = Field(default=None, max_length=2000)  # replaces the stored list
+
+    @field_validator("descriptions")
+    @classmethod
+    def short_descriptions(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value and any(len(k) > 200 or len(v) > 500 for k, v in value.items()):
+            raise ValueError("descriptions are limited to 500 characters")
+        return value
 
 
 @app.patch("/connections/{connection_id}")
@@ -320,6 +339,15 @@ def update_connection(connection_id: int, body: ConnectionUpdate, user: CurrentU
         connection.name = body.name.strip()
     if body.notes is not None:
         connection.notes = body.notes
+    if body.send_samples is not None:
+        connection.send_samples = body.send_samples
+    if body.summarize is not None:
+        connection.summarize = body.summarize
+    if body.descriptions is not None:
+        merged = {**connection.descriptions, **{k: v.strip() for k, v in body.descriptions.items()}}
+        connection.descriptions = {k: v for k, v in merged.items() if v}
+    if body.hidden is not None:
+        connection.hidden = sorted(set(body.hidden))
     db.commit()
     return connection_json(connection)
 
@@ -467,6 +495,25 @@ def save_answer(user_id: int, conversation_id: int, connection_id: int, result: 
         return message.id
 
 
+def verified_examples(db: DbSession, connection: Connection, user: User) -> list[tuple[str, str]]:
+    """(question, SQL) of the owner's answers rated 👍 on this database, newest first.
+
+    Only for a user's own database: on the shared sample database one user's ratings would become
+    part of everyone else's prompt.
+    """
+    if connection.kind == "sample":
+        return []
+    payloads = db.scalars(
+        select(Message.payload)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .join(Feedback, Feedback.message_id == Message.id)
+        .where(Conversation.connection_id == connection.id, Conversation.user_id == user.id, Feedback.rating == 1)
+        .order_by(Message.id.desc())
+        .limit(200)
+    ).all()
+    return [(p["question"], p["sql"]) for p in payloads if p and p.get("question") and p.get("sql")]
+
+
 @app.post("/conversations/{conversation_id}/ask")
 def ask_question(conversation_id: int, body: Question, user: CurrentUser, db: Db, llm: Llm) -> StreamingResponse:
     """Streams server-sent events: stage (several), then result or error, then done."""
@@ -475,6 +522,7 @@ def ask_question(conversation_id: int, body: Question, user: CurrentUser, db: Db
     connection = visible_connection(db, conversation.connection_id, user)
     source = source_for(connection)
     history = history_turns(db, conversation.id)
+    examples = pick_examples(body.question, verified_examples(db, connection, user))
     db.add(Message(conversation_id=conversation.id, role="user", content=body.question))
     if conversation.title == NEW_TITLE:
         conversation.title = body.question[:80]
@@ -486,7 +534,12 @@ def ask_question(conversation_id: int, body: Question, user: CurrentUser, db: Db
     def work() -> None:
         try:
             result = ask(
-                body.question, llm, history, on_stage=lambda s: events.put(("stage", {"stage": s})), source=source
+                body.question,
+                llm,
+                history,
+                on_stage=lambda s: events.put(("stage", {"stage": s})),
+                source=source,
+                examples=examples,
             )
             message_id = save_answer(user_id, conv_id, connection_id, result)
             payload = result.to_dict()
@@ -565,19 +618,36 @@ def run_edited_sql(body: EditedSql, user: CurrentUser, db: Db) -> dict[str, Any]
 
 @app.get("/schema")
 def schema(user: CurrentUser, db: Db, connection_id: int | None = None) -> list[dict[str, Any]]:
-    catalog = load_catalog(source_for(visible_connection(db, connection_id, user)))
-    return [
-        {
-            "schema": t.schema,
-            "name": t.name,
-            "comment": t.comment,
-            "columns": [
-                {"name": c.name, "type": c.type, "comment": c.comment, "references": c.references or None}
-                for c in t.columns
-            ],
-        }
-        for t in catalog
-    ]
+    """Every table the login can read, with the database's comments, the owner's descriptions and what is hidden."""
+    connection = visible_connection(db, connection_id, user)
+    source = source_for(connection)
+    descriptions = dict(source.descriptions)
+    out = []
+    for t in read_catalog(source.key, source.dsn, source.schemas):
+        columns = []
+        for c in t.columns:
+            key = f"{t.full_name}.{c.name}"
+            columns.append(
+                {
+                    "name": c.name,
+                    "type": c.type,
+                    "comment": c.comment,
+                    "description": descriptions.get(key, ""),
+                    "hidden": key in source.hidden,
+                    "references": c.references or None,
+                }
+            )
+        out.append(
+            {
+                "schema": t.schema,
+                "name": t.name,
+                "comment": t.comment,
+                "description": descriptions.get(t.full_name, ""),
+                "hidden": t.full_name in source.hidden,
+                "columns": columns,
+            }
+        )
+    return out
 
 
 @app.get("/history")

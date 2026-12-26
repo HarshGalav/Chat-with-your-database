@@ -24,6 +24,8 @@ from app.connections import (
     inspect_database,
     public_address,
 )
+from app.llm import FakeClient
+from app.main import app, get_llm
 from tests.test_api import ask, new_client
 
 
@@ -249,3 +251,111 @@ def test_rename_refresh_and_delete(alice: TestClient) -> None:
     # Deleting the connection deletes its conversations too.
     assert alice.get(f"/conversations/{conversation['id']}").status_code == 404
     assert alice.post("/conversations", json={"connection_id": connection_id}).status_code == 404
+
+
+# ----------------------------- the owner's settings (phase 10) -----------------------------
+
+
+@pytest.fixture
+def fake() -> Iterator[FakeClient]:
+    """One fake LLM for the whole test, so the prompts it was sent can be read."""
+    client = FakeClient()
+    previous = app.dependency_overrides[get_llm]
+    app.dependency_overrides[get_llm] = lambda: client
+    yield client
+    app.dependency_overrides[get_llm] = previous
+
+
+def last_system_prompt(fake: FakeClient) -> str:
+    """The SQL-writing prompt of the latest question (the summary prompt is a different one)."""
+    prompts = [call[0]["content"] for call in fake.calls if call[0]["role"] == "system"]
+    return next(p for p in reversed(prompts) if p.startswith("You turn questions"))
+
+
+def test_descriptions_replace_comments_in_the_prompt(alice: TestClient, fake: FakeClient) -> None:
+    connection_id = connect(alice)
+    changes = {"descriptions": {"store.customers": "People who buy from us", "store.customers.city": "Where they live"}}
+    assert alice.patch(f"/connections/{connection_id}", json=changes).status_code == 200
+
+    tables = {t["name"]: t for t in alice.get("/schema", params={"connection_id": connection_id}).json()}
+    assert tables["customers"]["description"] == "People who buy from us"
+    assert tables["customers"]["comment"]  # the database's own comment is still shown beside it
+    city = next(c for c in tables["customers"]["columns"] if c["name"] == "city")
+    assert city["description"] == "Where they live"
+
+    conversation = alice.post("/conversations", json={"connection_id": connection_id}).json()
+    ask(alice, conversation["id"], "Show 20 customers with their city")
+    prompt = last_system_prompt(fake)
+    assert "TABLE store.customers  -- People who buy from us" in prompt and "Where they live" in prompt
+
+    # An empty text removes a description.
+    alice.patch(f"/connections/{connection_id}", json={"descriptions": {"store.customers": ""}})
+    tables = {t["name"]: t for t in alice.get("/schema", params={"connection_id": connection_id}).json()}
+    assert tables["customers"]["description"] == ""
+
+
+def test_hidden_tables_cannot_be_queried_and_hidden_columns_stay_out_of_the_prompt(
+    alice: TestClient, fake: FakeClient
+) -> None:
+    connection_id = connect(alice)
+    hidden = ["store.refunds", "store.customers.email"]
+    assert alice.patch(f"/connections/{connection_id}", json={"hidden": hidden}).status_code == 200
+
+    run = alice.post("/query/run", json={"sql": "SELECT count(*) FROM store.refunds", "connection_id": connection_id})
+    assert run.status_code == 400
+
+    conversation = alice.post("/conversations", json={"connection_id": connection_id}).json()
+    ask(alice, conversation["id"], "Show 20 customers with their city and email")
+    prompt = last_system_prompt(fake)
+    assert "store.refunds" not in prompt and "  email " not in prompt and "  city " in prompt
+
+    # The schema page still lists them, marked hidden, so the owner can undo it.
+    tables = {t["name"]: t for t in alice.get("/schema", params={"connection_id": connection_id}).json()}
+    assert tables["refunds"]["hidden"] is True
+    assert next(c for c in tables["customers"]["columns"] if c["name"] == "email")["hidden"] is True
+
+
+def test_privacy_switches(alice: TestClient, fake: FakeClient) -> None:
+    connection_id = connect(alice)
+    conversation = alice.post("/conversations", json={"connection_id": connection_id}).json()
+    result = dict(ask(alice, conversation["id"], "Show 20 customers with their city"))["result"]
+    assert "values:" in last_system_prompt(fake) and result["summary"]
+
+    settings_off = {"send_samples": False, "summarize": False}
+    assert alice.patch(f"/connections/{connection_id}", json=settings_off).json()["summarize"] is False
+    calls_before = len(fake.calls)
+    result = dict(ask(alice, conversation["id"], "Show 20 customers with their city"))["result"]
+    assert result["status"] == "answered" and result["summary"] is None and result["rows"]
+    new_calls = fake.calls[calls_before:]
+    assert len(new_calls) == 1  # SQL only: no summary call, so no rows were sent to the LLM
+    assert "values:" not in new_calls[0][0]["content"]
+
+
+def test_thumbs_up_answers_become_examples_for_that_database_only(alice: TestClient, fake: FakeClient) -> None:
+    connection_id = connect(alice)
+    conversation = alice.post("/conversations", json={"connection_id": connection_id}).json()
+    result = dict(ask(alice, conversation["id"], "Show 20 customers with their city"))["result"]
+    assert alice.post(f"/messages/{result['message_id']}/feedback", json={"rating": 1}).status_code == 200
+
+    ask(alice, conversation["id"], "Which city do most customers live in?")
+    prompt = last_system_prompt(fake)
+    assert "marked as correct" in prompt and "Question: Show 20 customers with their city" in prompt
+
+    # Not on the shared sample database, where it would leak into other users' prompts.
+    sample = alice.post("/conversations", json={}).json()
+    ask(alice, sample["id"], "Show 20 customers with their city")
+    sample_result = dict(ask(alice, sample["id"], "Show 20 customers with their city"))["result"]
+    alice.post(f"/messages/{sample_result['message_id']}/feedback", json={"rating": 1})
+    ask(alice, sample["id"], "Which city do most customers live in?")
+    assert "marked as correct" not in last_system_prompt(fake)
+
+
+def test_the_sample_database_settings_cannot_be_changed(alice: TestClient) -> None:
+    sample_id = alice.get("/connections").json()["connections"][0]["id"]
+    assert alice.patch(f"/connections/{sample_id}", json={"hidden": ["store.refunds"]}).status_code == 404
+
+
+def test_overlong_descriptions_are_refused(alice: TestClient) -> None:
+    connection_id = connect(alice)
+    response = alice.patch(f"/connections/{connection_id}", json={"descriptions": {"store.customers": "x" * 501}})
+    assert response.status_code == 422

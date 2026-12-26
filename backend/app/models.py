@@ -47,6 +47,13 @@ class Connection(Base):
     credentials_encrypted: Mapped[str | None] = mapped_column(Text)
     schemas: Mapped[list[str]] = mapped_column(JSON)
     notes: Mapped[str] = mapped_column(Text, default="")  # business context for the prompts
+    # The owner's own descriptions, keyed "schema.table" or "schema.table.column"; they replace the
+    # database's comments in the prompt.
+    descriptions: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    # "schema.table" (never queried) or "schema.table.column" (never shown to the model).
+    hidden: Mapped[list[str]] = mapped_column(JSON, default=list)
+    send_samples: Mapped[bool] = mapped_column(default=True)  # common values from pg_stats go to the LLM
+    summarize: Mapped[bool] = mapped_column(default=True)  # up to 20 result rows go to the LLM for a summary
     refreshed_at: Mapped[datetime | None]  # when the schema was last re-read; part of the catalog cache key
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

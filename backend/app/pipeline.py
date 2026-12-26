@@ -4,7 +4,7 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Any
@@ -169,15 +169,31 @@ def render_schema(tables: list[TableInfo], options: Options) -> str:
     return "\n".join(lines)
 
 
-def system_prompt(source: Source, tables: list[TableInfo], options: Options) -> str:
+def system_prompt(
+    source: Source, tables: list[TableInfo], options: Options, examples: Sequence[tuple[str, str]] = ()
+) -> str:
     if source.as_of:  # snapshot data: "today" must be the snapshot date, not the real one
         day = source.as_of
         today = f"The data is a snapshot: today is {day}. Write DATE '{day}' instead of CURRENT_DATE or now()."
     else:
         today = f"Today is {date.today().isoformat()}."
     notes = f"\nNotes about this database:\n{source.notes}\n" if source.notes else ""
+    if examples:
+        notes += "\nQuestions about this database whose SQL the owner marked as correct:\n"
+        notes += "".join(f"Question: {q}\nSQL: {sql}\n" for q, sql in examples)
     example = tables[0].full_name if tables else "schema.table"
     return SYSTEM_PROMPT.format(example=example, today=today, notes=notes) + render_schema(tables, options)
+
+
+def pick_examples(question: str, candidates: Sequence[tuple[str, str]], limit: int = 3) -> list[tuple[str, str]]:
+    """The verified (question, SQL) pairs that share the most words with the new question."""
+    asked = words(question)
+    scored = [(len(asked & words(q)), q, sql) for q, sql in candidates]
+    picked: list[tuple[str, str]] = []
+    for score, q, sql in sorted(scored, key=lambda s: -s[0]):
+        if score > 0 and len(picked) < limit and q.lower() not in {p.lower() for p, _ in picked}:
+            picked.append((q, sql))
+    return picked
 
 
 SYSTEM_PROMPT = """You turn questions about a PostgreSQL database into one SQL query.
@@ -291,6 +307,7 @@ def ask(
     on_stage: Callable[[str], None] = lambda stage: None,
     *,
     source: Source,
+    examples: Sequence[tuple[str, str]] = (),
 ) -> AskResult:
     options = options or Options()
     started = time.perf_counter()
@@ -301,7 +318,7 @@ def ask(
     tables = choose_tables(f"{question} {context}", catalog)
     result = AskResult(status="failed", question=question, tables=[t.full_name for t in tables])
 
-    messages: list[Message] = [{"role": "system", "content": system_prompt(source, tables, options)}]
+    messages: list[Message] = [{"role": "system", "content": system_prompt(source, tables, options, examples)}]
     for turn in (history or [])[-3:]:
         messages.append({"role": "user", "content": turn.question})
         previous: dict[str, Any] = {
@@ -378,7 +395,7 @@ def ask(
         result.columns = [{"name": c.name, "kind": c.kind} for c in run.columns]
         result.rows, result.row_count, result.truncated = run.rows, run.row_count, run.truncated
         result.chart = suggest_chart(run.columns, run.row_count)
-        if options.summary:
+        if options.summary and source.summarize:
             on_stage("summarizing")
             t0 = time.perf_counter()
             result.summary = summarize(llm, question, run, source)

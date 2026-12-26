@@ -13,7 +13,7 @@ Its credentials are stored encrypted (Fernet) and never leave the server.
 import ipaddress
 import json
 import socket
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 
 import psycopg
@@ -38,6 +38,11 @@ class Source:
     as_of: str | None = None  # a fixed "today" for snapshot data, else the real date is used
     notes: str = ""  # business context for the prompts, e.g. the currency
     max_concurrent: int = 2  # queries at once, so we never put real load on someone's database
+    # The owner's settings, applied on top of what the database says (see load_catalog):
+    descriptions: tuple[tuple[str, str], ...] = ()  # ("schema.table[.column]", text), replacing comments
+    hidden: frozenset[str] = frozenset()  # "schema.table" or "schema.table.column"
+    samples: bool = True  # send common values to the LLM
+    summarize: bool = True  # send result rows to the LLM for a summary
 
 
 SAMPLE_NOTES = "All amounts are in Indian rupees (INR): write them with ₹, never $."
@@ -249,17 +254,43 @@ TEXT_TYPES = ("text", "character varying", "character")
 RANGE_TYPES = ("date", "timestamp", "smallint", "integer", "bigint", "numeric", "real", "double precision")
 
 
-@lru_cache(maxsize=64)
 def load_catalog(source: Source) -> tuple[TableInfo, ...]:
-    """Tables, columns, comments, foreign keys and sample values. Cached per source."""
+    """What the model may use: the database's catalog with the owner's settings applied.
+
+    Hidden tables disappear, so they are also off the validator's allowlist. Hidden columns are left
+    out of the prompt (the validator works per table: to make a column unreadable, revoke it in Postgres).
+    """
+    descriptions = dict(source.descriptions)
+    out = []
+    for t in read_catalog(source.key, source.dsn, source.schemas):
+        if t.full_name in source.hidden:
+            continue
+        columns = [
+            replace(
+                c,
+                comment=descriptions.get(f"{t.full_name}.{c.name}", c.comment),
+                samples=c.samples if source.samples else "",
+            )
+            for c in t.columns
+            if f"{t.full_name}.{c.name}" not in source.hidden
+        ]
+        out.append(replace(t, comment=descriptions.get(t.full_name, t.comment), columns=columns))
+    return tuple(out)
+
+
+@lru_cache(maxsize=64)
+def read_catalog(key: str, dsn: str, schemas: tuple[str, ...]) -> tuple[TableInfo, ...]:
+    """Tables, columns, comments, foreign keys and sample values, as the database has them.
+
+    Cached by key, which changes when the owner refreshes the schema. Never mutate the result.
+    """
     tables: dict[tuple[str, str], TableInfo] = {}
-    with psycopg.connect(source.dsn, connect_timeout=5) as conn:
+    with psycopg.connect(dsn, connect_timeout=5) as conn:
         conn.read_only = True
-        schemas = list(source.schemas)
-        for schema, table, t_comment, col, col_type, c_comment, ref in conn.execute(CATALOG_SQL, [schemas]):
+        for schema, table, t_comment, col, col_type, c_comment, ref in conn.execute(CATALOG_SQL, [list(schemas)]):
             info = tables.setdefault((schema, table), TableInfo(schema, table, t_comment or ""))
             info.columns.append(ColumnInfo(col, col_type, c_comment or "", references=ref or ""))
-        stats = {(s, t, c): (nd, mcv, hist) for s, t, c, nd, mcv, hist in conn.execute(STATS_SQL, [schemas])}
+        stats = {(s, t, c): (nd, mcv, hist) for s, t, c, nd, mcv, hist in conn.execute(STATS_SQL, [list(schemas)])}
         conn.rollback()
     for info in tables.values():
         for col in info.columns:

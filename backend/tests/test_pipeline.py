@@ -1,6 +1,7 @@
 """Pipeline tests with a scripted fake LLM. Needs demo_db."""
 
 import json
+from dataclasses import replace
 
 import httpx
 import psycopg
@@ -8,9 +9,9 @@ import pytest
 
 from app.chart import suggest_chart
 from app.config import settings
-from app.connections import load_catalog, sample_source
+from app.connections import Source, allowed_tables, load_catalog, sample_source
 from app.llm import FakeClient, Message
-from app.pipeline import Options, Turn, ask, choose_tables, render_schema
+from app.pipeline import Options, Turn, ask, choose_tables, pick_examples, render_schema
 from app.runner import Column
 from app.seed import INJECTIONS
 
@@ -213,3 +214,40 @@ def test_llm_rate_limit_gets_a_clear_message() -> None:
     result = ask("How many loans are 90+ days overdue?", FakeClient(on_call=rate_limited), source=SAMPLE)
     assert result.status == "failed"
     assert result.error is not None and "rate limit" in result.error
+
+
+# ----------------------------- the owner's settings -----------------------------
+
+
+def test_load_catalog_applies_descriptions_and_hidden() -> None:
+    source = replace(
+        SAMPLE,
+        descriptions=(("store.products", "Things we sell"), ("store.products.category", "Kind of thing")),
+        hidden=frozenset({"store.refunds", "store.products.description"}),
+        samples=False,
+    )
+    tables = {t.full_name: t for t in load_catalog(source)}
+    assert "store.refunds" not in tables and "store.refunds" not in allowed_names(source)
+    products = tables["store.products"]
+    assert products.comment == "Things we sell"
+    columns = {c.name: c for c in products.columns}
+    assert "description" not in columns and columns["category"].comment == "Kind of thing"
+    assert all(not c.samples for t in tables.values() for c in t.columns)
+    # The cached catalog itself is untouched.
+    assert {t.full_name: t for t in load_catalog(SAMPLE)}["store.products"].comment != "Things we sell"
+
+
+def allowed_names(source: Source) -> set[str]:
+    return {f"{s}.{t}" for s, t in allowed_tables(load_catalog(source))}
+
+
+def test_pick_examples_prefers_shared_words_and_skips_duplicates() -> None:
+    candidates = [
+        ("Monthly revenue in 2024", "SELECT 1"),
+        ("How many customers live in Pune?", "SELECT 2"),
+        ("how many customers live in pune?", "SELECT 3"),
+        ("Top products by refunds", "SELECT 4"),
+    ]
+    picked = pick_examples("How many customers are in Mumbai?", candidates)
+    assert picked == [("How many customers live in Pune?", "SELECT 2")]
+    assert pick_examples("Weather tomorrow", candidates) == []

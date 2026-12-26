@@ -7,7 +7,7 @@ import pytest
 
 from app import evaluate
 from app.connections import allowed_tables, load_catalog, sample_source
-from app.evaluate import load_questions, results_match
+from app.evaluate import eval_source, load_questions, results_match
 from app.runner import run_query
 from app.safety import validate_sql
 
@@ -68,3 +68,14 @@ def test_smoke_run_with_fake_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     run = json.loads(path.read_text())
     assert run["model"] == "fake" and run["metrics"]["questions"] == 3
     assert run["results"][0]["id"] == "s01" and run["results"][0]["correct"]  # the fake knows this one
+
+
+def test_configs_e_and_f_replace_the_database_comments() -> None:
+    no_comments = {t.full_name: t for t in load_catalog(eval_source("e"))}
+    assert all(not t.comment and not any(c.comment for c in t.columns) for t in no_comments.values())
+    described = {t.full_name: t for t in load_catalog(eval_source("f"))}
+    assert described["store.customers"].comment == "Online store customers"
+    loans = {c.name: c.comment for c in described["lending.loans"].columns}
+    assert loans["days_past_due"].startswith("How many days") and loans["loan_number"] == ""
+    # The allowlist is the same: only the text changes.
+    assert allowed_tables(tuple(no_comments.values())) == allowed_tables(load_catalog(eval_source("d")))
