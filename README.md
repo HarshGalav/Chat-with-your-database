@@ -104,6 +104,15 @@ The model's output is treated like input from an anonymous user. No single layer
 
 **Edited SQL** from the "Edit SQL" box goes through the same validator, runner and role as model SQL.
 
+**Connecting your own database** (Databases page). Layers 1–3 apply unchanged, with the allowlist built from the tables the login can read in the schemas you chose. Layer 4 is your role, so the app checks it:
+- **Read-only login required.** A login that is a superuser, can create roles, belongs to `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend` or similar, or can `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE` any table is refused, with SQL to create a read-only user.
+- **No access to internal networks.** The host is resolved and loopback, private, link-local and cloud-metadata addresses are refused, as is the app's own database host. The connection is made to the address that was checked (`hostaddr`), so a DNS change can't redirect it.
+- **TLS is required** for outside databases.
+- **Encrypted credentials.** Credentials are encrypted at rest with Fernet and never returned to the browser or written to logs.
+- **Light load on your database.** The schema and sample values are read from the catalog and `pg_stats`, never by scanning tables. At most 2 queries run at a time per database.
+- **Isolation.** Other users get 404 for your connections. Disconnecting deletes the credentials and every conversation and log about that database.
+- **Tests:** [test_connections.py](backend/tests/test_connections.py) covers each point, using real read-only, owner and superuser roles.
+
 **Accounts:**
 - Passwords are hashed with argon2id.
 - Sessions are random tokens in an `httpOnly`, `SameSite=Lax` cookie. Only their SHA-256 hash is stored, so logout really revokes them.
@@ -141,7 +150,8 @@ Every table and column has a comment, and the comments go into the prompt.
 - **Strict scoring.** A correct answer in a different shape, for example a year as a timestamp instead of an integer, counts as wrong.
 - **The rate limiter is in memory**, so it only works with a single API process.
 - **No API-model comparison yet** (see Results).
-- **Out of scope for v1:** connecting your own database, CSV upload, teams, billing.
+- **Connected databases: Postgres only.** The app checks the login's privileges when you connect; if you grant it more later, only the read-only transaction, the validator and the 5 s timeout stand in the way. Use a dedicated read-only user.
+- **Not built yet:** CSV upload, teams, billing.
 
 ## Repo layout
 

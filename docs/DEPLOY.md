@@ -45,6 +45,7 @@ Everything else holds on Neon: SELECT-only privileges, read-only transactions, t
 On dashboard.render.com, choose **New → Blueprint** and pick this repository. Render reads [`render.yaml`](../render.yaml) and asks for the secret values:
 - `DB_HOST` and the three role passwords, from `.env.deploy`.
 - `LLM_API_KEY`: the Groq key.
+- `CONNECTION_ENCRYPTION_KEY`: encrypts the passwords of databases that users connect. Generate it once on your machine with `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` (run it in `backend/` with `uv run`). Keep a copy somewhere safe and never change it: stored connections can only be decrypted with the same key. Leave it empty to turn the feature off.
 - `ALLOWED_ORIGINS`: your Vercel URL, `https://<project>.vercel.app`. You choose the project name in step 5. If you don't know it yet, set it after step 5 and redeploy.
 
 When the deploy finishes, `https://<service>.onrender.com/health` should return `{"app_db":"ok","demo_db":"ok"}`.
@@ -125,6 +126,9 @@ Run **one API process**. The rate limiter is in memory, so several processes wou
 | `COOKIE_SECURE` | `true` behind HTTPS |
 | `ALLOWED_ORIGINS` | the site's origin; state-changing requests from other origins are refused |
 | `ASKS_PER_MINUTE`, `GUEST_ASKS_PER_MINUTE`, `GUESTS_PER_MINUTE`, `AUTH_PER_MINUTE` | rate limits |
+| `CONNECTION_ENCRYPTION_KEY` | Fernet key for the credentials of user-connected databases; empty turns the feature off |
+| `ALLOW_PRIVATE_DB_HOSTS` | `true` only for local development: allows connecting to localhost and private networks, and without TLS. Never in production. |
+| `MAX_CONNECTIONS_PER_USER`, `CONNECTS_PER_MINUTE` | limits on connected databases (default 5) and connection attempts (default 5/min) |
 
 Never commit `.env`. It is gitignored.
 
