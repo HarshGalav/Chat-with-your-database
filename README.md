@@ -2,6 +2,10 @@
 
 Ask a question in plain English and get the answer as a table, a chart and the exact SQL that produced it. It runs on a free 3B model on an 8 GB laptop, and it treats everything the model writes as untrusted.
 
+**Live demo: https://chat-with-your-database-bay.vercel.app** (click "Try the demo", no sign-up needed)
+
+> The demo runs entirely on free tiers (Vercel, Render, Neon, Groq's `openai/gpt-oss-120b`). The first request after 15 idle minutes takes about a minute while the API wakes up. The free LLM quota allows only a few dozen questions a day, so you may see a "rate limit" message. The eval numbers below are for the local 3B model, not the hosted one.
+
 ![Answer card for "Total loan principal disbursed per month": a one-line summary, a line chart from Jan 2021 to Jun 2025, and the generated SQL](docs/screenshot.png)
 
 *A real, unedited answer from the local 3B model. The chart and SQL are right. The one-line summary is not: ₹1,263,941,000 is January 2025 alone, not the 2021–2025 total (₹37,313,897,000). That is why the table and SQL are always shown next to it.*
