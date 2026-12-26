@@ -84,18 +84,20 @@ def load_questions(split: str) -> list[dict[str, Any]]:
 
 
 def git_commit() -> str:
+    """The commit the code ran from, marked -dirty if there were uncommitted changes."""
     try:
-        cmd = ["git", "rev-parse", "--short", "HEAD"]  # fixed command, no user input
-        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()  # noqa: S603
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)  # noqa: S603
+        status = subprocess.run(["git", "status", "--porcelain", "--", "backend"], capture_output=True, text=True)  # noqa: S603
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
+    return sha.stdout.strip() + ("-dirty" if status.stdout.strip() else "")
 
 
 def evaluate(split: str, config: str, provider: str | None, limit: int | None) -> Path:
     label, options = CONFIGS[config]
     llm = get_client(provider)
     questions = load_questions(split)[:limit]
-    started = datetime.now(UTC)
+    started, commit = datetime.now(UTC), git_commit()
     records = []
     for n, q in enumerate(questions, 1):
         gold = run_query(q["gold_sql"]).rows if q["expect"] == "answer" else None
@@ -134,7 +136,7 @@ def evaluate(split: str, config: str, provider: str | None, limit: int | None) -
         "config": config,
         "config_label": label,
         "options": asdict(options),
-        "git_commit": git_commit(),
+        "git_commit": commit,
         "questions_sha256": hashlib.sha256(QUESTIONS.read_bytes()).hexdigest()[:12],
         "draft_questions": sum(1 for q in questions if q["status"] == "draft"),
         "metrics": metrics(records),
