@@ -29,7 +29,8 @@ cd backend && uv run ask "How many loans are 90+ days overdue?"
 
 - Ollama runs on the host because Docker on a Mac has no GPU access. The API reaches it at `host.docker.internal:11434`.
 - With `LLM_PROVIDER=fake` the app runs without any model. Tests, Playwright and CI all use this mode.
-- With `LLM_PROVIDER=api` it uses any OpenAI-compatible endpoint. See [docs/DEPLOY.md](docs/DEPLOY.md).
+- With `LLM_PROVIDER=api` it uses any OpenAI-compatible endpoint.
+- **Free hosting:** [docs/DEPLOY.md](docs/DEPLOY.md) walks through deploying on the free tiers of Vercel, Render, Neon and Groq, and lists what each one limits.
 
 ## Architecture
 

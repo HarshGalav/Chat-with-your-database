@@ -2,7 +2,73 @@
 
 The app is three containers (Postgres, the FastAPI API, the Next.js web app) plus an LLM. Locally the LLM is Ollama on the host. For a hosted demo, use `LLM_PROVIDER=api` with any OpenAI-compatible endpoint, because a small VM cannot run a model quickly.
 
-This guide stays provider-neutral. Two shapes work.
+There are three ways to deploy it:
+- **Free deployment:** free tiers of Vercel, Render, Neon and Groq, with no credit card needed. It has real limits, listed below.
+- **Option A:** one server running Docker Compose.
+- **Option B:** managed services.
+
+## Free deployment: Vercel + Render + Neon + Groq
+
+| Piece | Service (free tier) | What you give up |
+|---|---|---|
+| Web app | Vercel Hobby | Non-commercial use only. Fine for a portfolio. |
+| API | Render free web service (Docker) | It sleeps after 15 minutes without traffic, and the first request then takes about a minute. |
+| Postgres | Neon Free (1 GB per project; the data uses about 130 MB) | Compute pauses after 5 idle minutes, and waking it takes about a second. Two hardening steps need superuser (see step 3). |
+| LLM | Groq free API | The free plan has daily request and token caps, about 40–100 questions a day. After that, visitors see "rate limit reached, try again later". |
+
+All four sign-ups need no card, and the free tiers pause rather than bill when you reach a limit. Free-tier terms change often, so check each service's pricing page when you sign up.
+
+### 1. Groq: get an API key
+Sign up at console.groq.com and create an API key. Check the model's limits under **Settings → Limits**. `render.yaml` uses `openai/gpt-oss-120b`. Any Groq chat model that supports JSON mode works.
+
+### 2. Neon: create the database
+Create a project with **Postgres 16** in the same region as the Render service (`render.yaml` uses Singapore; pick **AWS Asia Pacific (Singapore)**). Open **Connect**, turn **Connection pooling off**, and copy the connection string. The setup and the app are tested on the direct connection, and a transaction-mode pooler doesn't support session-level settings.
+
+### 3. Set up, migrate and seed the database from your machine
+```bash
+cp .env.deploy.example .env.deploy    # gitignored; fill in the Neon URL, host and 3 new passwords
+make deploy-db
+```
+This needs Docker running locally. `make deploy-db` does four things:
+1. Creates the three roles and two databases, using the same SQL as `db/init`.
+2. Migrates `app_db`.
+3. Seeds `demo_db` from this machine, because seeding needs more memory than Render's free instance has.
+4. Runs the database safety tests against Neon.
+
+**Expect 4 of the 53 tests to fail.** Neon's admin isn't a superuser, so it can't do these:
+- Revoke `EXECUTE` on `pg_sleep`, `set_config` and `pg_terminate_backend`. The validator still rejects all three. The 5 s statement timeout still caps `pg_sleep`. And `pg_terminate_backend` can only reach the reader's own connections.
+- Set `temp_file_limit`. Runaway disk use is then bounded only by the 5 s timeout, plus Neon's own limits.
+
+Everything else holds on Neon: SELECT-only privileges, read-only transactions, the 5 s timeout, no temp tables, no access to `public` or `app_db`. The tests prove it. This was tested before release against a Postgres 16 whose admin can only create roles and databases, which is how Neon's admin works.
+
+### 4. Render: deploy the API
+On dashboard.render.com, choose **New → Blueprint** and pick this repository. Render reads [`render.yaml`](../render.yaml) and asks for the secret values:
+- `DB_HOST` and the three role passwords, from `.env.deploy`.
+- `LLM_API_KEY`: the Groq key.
+- `ALLOWED_ORIGINS`: your Vercel URL, `https://<project>.vercel.app`. You choose the project name in step 5. If you don't know it yet, set it after step 5 and redeploy.
+
+When the deploy finishes, `https://<service>.onrender.com/health` should return `{"app_db":"ok","demo_db":"ok"}`.
+
+### 5. Vercel: deploy the web app
+On vercel.com, choose **Add New → Project** and import the repository. Then:
+1. Set **Root Directory** to `frontend`.
+2. Add the environment variable `API_URL=https://<service>.onrender.com`. It is read at build time, and the build fails without it.
+3. Deploy.
+
+The browser only ever talks to Vercel, which proxies `/api/*` to Render. That keeps the session cookie first-party and means no CORS setup is needed. Vercel waits up to 120 s for a proxied response, which covers Render waking up.
+
+### 6. Check it
+- Open the Vercel URL, click **Try the demo**, and ask "How many loans are 90+ days overdue?". The answer should be 3,215.
+- In **History**, the query should show as a validated, successful run.
+- Run the `psql` checks under [Verify](#verify) against the Neon host.
+
+**Behaviour specific to this setup:**
+- Render sees every visitor as coming from its proxy's address. The per-IP limit on new guest accounts (`GUESTS_PER_MINUTE`, default 10) therefore works as one limit shared by all visitors. With a capped free LLM quota, that is useful.
+- Preview deployments have different URLs, which aren't in `ALLOWED_ORIGINS`, so sign-in and asking are refused there. Use the production URL.
+- To switch to Google Gemini's free tier, change three variables on Render. No code changes are needed:
+  - `LLM_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`
+  - `LLM_API_MODEL`: for example, a Gemini Flash model
+  - `LLM_API_KEY`: an AI Studio key
 
 ## Option A: one VM with Docker Compose (simplest)
 
@@ -51,6 +117,8 @@ Run **one API process**. The rate limiter is in memory, so several processes wou
 | `DEMO_OWNER_PASSWORD` | `demo_owner`, which creates and seeds `demo_db` |
 | `DEMO_READER_PASSWORD` | `demo_reader`, the SELECT-only role that runs generated SQL |
 | `DB_HOST`, `DB_PORT` | where the API finds Postgres |
+| `DB_SSLMODE` | `require` for a managed Postgres such as Neon (default `prefer`) |
+| `PORT` | port the API listens on (default 8000; Render sets it) |
 | `LLM_PROVIDER` | `ollama`, `api` or `fake` |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | local model (default `qwen2.5-coder:3b`) |
 | `LLM_API_BASE_URL`, `LLM_API_KEY`, `LLM_API_MODEL` | any OpenAI-compatible chat completions endpoint |
