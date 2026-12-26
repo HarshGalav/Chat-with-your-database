@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_api_model: str = ""
 
+    # Encrypts the credentials of databases users connect (a Fernet key). Empty: connecting is turned off.
+    connection_encryption_key: str = ""
+    # Development and tests only: allow user databases on localhost and private networks.
+    allow_private_db_hosts: bool = False
+    max_connections_per_user: int = 5
+    connects_per_minute: int = 5  # connection tests per user; also stops the API being used as a port scanner
+
     cookie_secure: bool = False  # set true when served over HTTPS
     allowed_origins: str = "http://localhost:3000"  # comma-separated; checked on state-changing requests
     auth_per_minute: int = 10  # login/register attempts per IP and email

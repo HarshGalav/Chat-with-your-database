@@ -18,10 +18,32 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
-from app.auth import current_user, end_session, get_db, hash_password, limiter, start_session, verify_password
+from app.auth import (
+    current_user,
+    end_session,
+    get_db,
+    hash_password,
+    limiter,
+    start_session,
+    utcnow,
+    verify_password,
+)
 from app.chart import suggest_chart
 from app.config import settings
-from app.connections import Source, load_catalog, sample_source
+from app.connections import (
+    MAX_TABLES,
+    READ_ONLY_USER_SQL,
+    ConnectError,
+    Source,
+    allowed_sslmodes,
+    credentials_dsn,
+    decrypt_credentials,
+    encrypt_credentials,
+    inspect_database,
+    load_catalog,
+    sample_source,
+)
+from app.connections import Credentials as DbCredentials
 from app.llm import LLMClient, get_client
 from app.models import Connection, Conversation, Feedback, Message, QueryRun, SessionLocal, User
 from app.pipeline import AskResult, Turn, ask
@@ -149,9 +171,175 @@ def visible_connection(db: DbSession, connection_id: int | None, user: User) -> 
 
 
 def source_for(connection: Connection) -> Source:
+    """What the pipeline needs to query a connection. Checks the host again on every use (DNS may change)."""
     if connection.kind == "sample":
         return sample_source()
-    raise HTTPException(501, "Connecting your own database is not available yet")
+    try:
+        dsn = credentials_dsn(decrypt_credentials(connection.credentials_encrypted or ""))
+    except ConnectError as e:
+        raise HTTPException(422, str(e)) from e
+    return Source(
+        key=f"connection-{connection.id}-{connection.refreshed_at}",
+        dsn=dsn,
+        schemas=tuple(connection.schemas),
+        notes=connection.notes,
+    )
+
+
+def connection_json(c: Connection) -> dict[str, Any]:
+    """Never includes the password, or any other credential besides what the owner typed as host and user."""
+    details: dict[str, Any] = {}
+    if c.credentials_encrypted:
+        try:
+            creds = decrypt_credentials(c.credentials_encrypted)
+            details = {"host": creds.host, "port": creds.port, "database": creds.database, "user": creds.user}
+        except ConnectError:
+            details = {}
+    return {
+        "id": c.id,
+        "kind": c.kind,
+        "name": c.name,
+        "schemas": c.schemas,
+        "notes": c.notes,
+        **details,
+        "created_at": c.created_at.isoformat(),
+        "refreshed_at": c.refreshed_at.isoformat() if c.refreshed_at else None,
+    }
+
+
+class ConnectionIn(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=5432, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=63)
+    user: str = Field(min_length=1, max_length=63)
+    password: str = Field(max_length=500)
+    sslmode: str = "require"
+
+    def credentials(self) -> DbCredentials:
+        return DbCredentials(self.host.strip(), self.port, self.database, self.user, self.password, self.sslmode)
+
+
+class NewConnection(ConnectionIn):
+    name: str = Field(min_length=1, max_length=100)
+    schemas: list[str] = Field(min_length=1, max_length=50)
+    notes: str = Field(default="", max_length=4000)
+
+
+def check_can_connect(user: User) -> None:
+    if user.is_guest:
+        raise HTTPException(403, "Create a free account to connect your own database.")
+    limiter.check(f"connect:{user.id}", settings.connects_per_minute)
+
+
+def own_connection(db: DbSession, connection_id: int, user: User) -> Connection:
+    connection = db.scalar(select(Connection).where(Connection.id == connection_id, Connection.user_id == user.id))
+    if connection is None:
+        raise HTTPException(404, "Connection not found")
+    return connection
+
+
+def check_catalog(source: Source) -> int:
+    """Read the schema now, so a database that is too large or unreadable fails while connecting."""
+    try:
+        tables = len(load_catalog(source))
+    except psycopg.Error as e:
+        raise HTTPException(422, f"Could not read the schema: {str(e).splitlines()[0][:300]}") from e
+    if tables == 0:
+        raise HTTPException(422, "This user cannot read any tables in the chosen schemas.")
+    if tables > MAX_TABLES:
+        raise HTTPException(422, f"The chosen schemas have {tables} tables; choose schemas with at most {MAX_TABLES}.")
+    return tables
+
+
+@app.get("/connections")
+def list_connections(user: CurrentUser, db: Db) -> dict[str, Any]:
+    rows = db.scalars(
+        select(Connection)
+        .where(or_(Connection.kind == "sample", Connection.user_id == user.id))
+        .order_by(Connection.user_id.is_not(None), Connection.id)
+    ).all()
+    return {
+        "connections": [connection_json(c) for c in rows],
+        "can_connect": bool(settings.connection_encryption_key) and not user.is_guest,
+        "sslmodes": list(allowed_sslmodes()),
+        "read_only_sql": READ_ONLY_USER_SQL,
+    }
+
+
+@app.post("/connections/test")
+def test_connection(body: ConnectionIn, user: CurrentUser) -> dict[str, Any]:
+    """Check the address and that the login is read-only, and list the schemas it can see. Saves nothing."""
+    check_can_connect(user)
+    try:
+        schemas = inspect_database(credentials_dsn(body.credentials()))
+    except ConnectError as e:
+        raise HTTPException(422, str(e)) from e
+    return {"schemas": schemas}
+
+
+@app.post("/connections", status_code=201)
+def create_connection(body: NewConnection, user: CurrentUser, db: Db) -> dict[str, Any]:
+    check_can_connect(user)
+    count = db.scalar(select(func.count()).select_from(Connection).where(Connection.user_id == user.id)) or 0
+    if count >= settings.max_connections_per_user:
+        raise HTTPException(422, f"You can connect up to {settings.max_connections_per_user} databases.")
+    try:
+        visible = inspect_database(credentials_dsn(body.credentials()))
+        encrypted = encrypt_credentials(body.credentials())
+    except ConnectError as e:
+        raise HTTPException(422, str(e)) from e
+    unknown = [s for s in body.schemas if s not in visible]
+    if unknown:
+        raise HTTPException(422, f"This user cannot see the schema {unknown[0]}.")
+    connection = Connection(
+        user_id=user.id,
+        kind="postgres",
+        name=body.name.strip(),
+        credentials_encrypted=encrypted,
+        schemas=body.schemas,
+        notes=body.notes,
+        refreshed_at=utcnow(),
+    )
+    check_catalog(
+        Source(f"new-{uuid.uuid4().hex}", credentials_dsn(body.credentials()), tuple(body.schemas), notes=body.notes)
+    )
+    db.add(connection)
+    db.commit()
+    return connection_json(connection)
+
+
+class ConnectionUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+@app.patch("/connections/{connection_id}")
+def update_connection(connection_id: int, body: ConnectionUpdate, user: CurrentUser, db: Db) -> dict[str, Any]:
+    connection = own_connection(db, connection_id, user)
+    if body.name is not None:
+        connection.name = body.name.strip()
+    if body.notes is not None:
+        connection.notes = body.notes
+    db.commit()
+    return connection_json(connection)
+
+
+@app.post("/connections/{connection_id}/refresh")
+def refresh_connection(connection_id: int, user: CurrentUser, db: Db) -> dict[str, Any]:
+    """Re-read the schema, e.g. after adding tables. A new refreshed_at is a new catalog cache key."""
+    connection = own_connection(db, connection_id, user)
+    limiter.check(f"connect:{user.id}", settings.connects_per_minute)
+    connection.refreshed_at = utcnow()
+    tables = check_catalog(source_for(connection))
+    db.commit()
+    return {**connection_json(connection), "tables": tables}
+
+
+@app.delete("/connections/{connection_id}", status_code=204)
+def delete_connection(connection_id: int, user: CurrentUser, db: Db) -> None:
+    """Deletes the stored credentials and, with them, every conversation and query log about this database."""
+    db.delete(own_connection(db, connection_id, user))
+    db.commit()
 
 
 # ----------------------------- conversations -----------------------------

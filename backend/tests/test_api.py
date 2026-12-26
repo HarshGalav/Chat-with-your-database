@@ -239,9 +239,9 @@ def test_users_cannot_use_each_others_connections(alice: TestClient, bob: TestCl
     assert bob.post("/conversations", json={"connection_id": connection_id}).status_code == 404
     assert bob.get("/schema", params={"connection_id": connection_id}).status_code == 404
     assert bob.post("/query/run", json={"sql": "SELECT 1", "connection_id": connection_id}).status_code == 404
-    # The owner can see it; querying a user database arrives in Phase 9.
+    # The owner can see it; this row has no stored credentials, so querying it fails cleanly.
     assert alice.post("/conversations", json={"connection_id": connection_id}).status_code == 201
-    assert alice.get("/schema", params={"connection_id": connection_id}).status_code == 501
+    assert alice.get("/schema", params={"connection_id": connection_id}).status_code == 422
 
 
 def test_unknown_connection_is_not_found(alice: TestClient) -> None:

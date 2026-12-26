@@ -43,11 +43,11 @@ class Connection(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)  # NULL: sample
     kind: Mapped[str] = mapped_column(String(16))  # "sample" or "postgres"
     name: Mapped[str] = mapped_column(String(100))
-    dsn_encrypted: Mapped[str | None] = mapped_column(Text)  # NULL for the sample database: its DSN is in settings
+    # Fernet-encrypted host, port, database, user, password and SSL mode. NULL for the sample database.
+    credentials_encrypted: Mapped[str | None] = mapped_column(Text)
     schemas: Mapped[list[str]] = mapped_column(JSON)
     notes: Mapped[str] = mapped_column(Text, default="")  # business context for the prompts
-    catalog: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # snapshot of tables and columns
-    refreshed_at: Mapped[datetime | None]
+    refreshed_at: Mapped[datetime | None]  # when the schema was last re-read; part of the catalog cache key
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 

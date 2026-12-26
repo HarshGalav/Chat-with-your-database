@@ -9,6 +9,7 @@ Results are capped by row count, by cell length and by total size.
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -25,6 +26,7 @@ from app.safety import MAX_ROWS, validate_sql
 log = logging.getLogger("app.query")
 
 TIMEOUT_MS = 5000
+WAIT_FOR_SLOT_S = 10
 MAX_BYTES = 1_000_000
 CELL_MAX_CHARS = 500
 
@@ -83,19 +85,40 @@ def column_kind(type_name: str) -> str:
     return "text"
 
 
+# At most source.max_concurrent queries at once per database (one process; see the README).
+_slots: dict[str, threading.BoundedSemaphore] = {}
+_slots_lock = threading.Lock()
+
+
+def slot(source: Source) -> threading.BoundedSemaphore:
+    with _slots_lock:
+        if source.key not in _slots:
+            _slots[source.key] = threading.BoundedSemaphore(source.max_concurrent)
+        return _slots[source.key]
+
+
 def run_query(sql: str, source: Source, timeout_ms: int = TIMEOUT_MS, max_bytes: int = MAX_BYTES) -> RunResult:
     validation = validate_sql(sql, allowed_tables(load_catalog(source)))
     log.info("validation ok=%s reason=%s sql=%r", validation.ok, validation.reason, sql[:2000])
     if not validation.ok or validation.sql is None:
         raise QueryRejected(validation.reason)
 
+    if not slot(source).acquire(timeout=WAIT_FOR_SLOT_S):
+        raise QueryFailed("the database is busy with other queries from this app; try again in a moment")
+    try:
+        return execute(validation.sql, source, timeout_ms, max_bytes)
+    finally:
+        slot(source).release()
+
+
+def execute(sql: str, source: Source, timeout_ms: int, max_bytes: int) -> RunResult:
     started = time.perf_counter()
     try:
         with psycopg.connect(source.dsn, connect_timeout=5) as conn:
             conn.read_only = True  # psycopg opens the transaction with BEGIN READ ONLY
             with conn.cursor() as cur:
                 cur.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")
-                cur.execute(validation.sql)
+                cur.execute(sql)
                 raw_rows = cur.fetchmany(MAX_ROWS + 1)
                 columns = []
                 for col in cur.description or []:
@@ -120,4 +143,4 @@ def run_query(sql: str, source: Source, timeout_ms: int = TIMEOUT_MS, max_bytes:
 
     duration_ms = int((time.perf_counter() - started) * 1000)
     log.info("query ran rows=%d truncated=%s duration_ms=%d", len(rows), truncated, duration_ms)
-    return RunResult(validation.sql, columns, rows, len(rows), truncated, duration_ms)
+    return RunResult(sql, columns, rows, len(rows), truncated, duration_ms)
