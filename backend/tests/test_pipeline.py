@@ -190,3 +190,13 @@ def test_chart_rules() -> None:
     assert suggest_chart([txt, num], 500) == {"type": "table"}
     assert suggest_chart([txt, txt], 5) == {"type": "table"}
     assert suggest_chart([txt, num], 1) == {"type": "table"}
+
+
+def test_summary_of_a_long_result_sees_its_first_and_last_rows() -> None:
+    sql = "SELECT date_trunc('month', disbursed_on) AS month, count(*) AS n FROM lending.loans GROUP BY 1 ORDER BY 1"
+    llm = FakeClient([reply(sql), "summary"])
+    result = ask("Loans disbursed per month", llm)
+    user = llm.calls[-1][1]["content"]
+    assert result.row_count > 20
+    assert f"returned {result.row_count} rows" in user
+    assert "2025-06" in user  # the last month is in the summary's data, not only the first 20
